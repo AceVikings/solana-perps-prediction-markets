@@ -152,6 +152,8 @@ export function decodeSeries(data) {
     vault: new PublicKey(data.subarray(168, 200)),
     announcement: data.readBigInt64LE(200),
     cutoff: data.readBigInt64LE(208),
+    eventDeadline: data.readBigInt64LE(216),
+    markDeadline: data.readBigInt64LE(224),
     nextFill: data.readBigUInt64LE(240),
     orderReserves: data.readBigUInt64LE(248),
     fillReserves: data.readBigUInt64LE(256),
@@ -164,6 +166,8 @@ export function decodeFill(data) {
   return {
     series: new PublicKey(data.subarray(8, 40)),
     number: data.readBigUInt64LE(40),
+    first: new PublicKey(data.subarray(48, 80)),
+    second: new PublicKey(data.subarray(80, 112)),
     units: data.readBigUInt64LE(112),
     deposits: [data.readBigUInt64LE(120), data.readBigUInt64LE(128)],
     settlement: settlementNames[data[136]],
