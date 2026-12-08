@@ -11,6 +11,14 @@ const defaults = {
   markProgram: "GgrQAQcVPSTqEYdv1fZ5Yr4bwfyZisVUpySieo9HTcbS",
 };
 const SPKI = Buffer.from("302a300506032b6570032100", "hex");
+const MAX_ADMIN_LEAD_SECONDS = 14 * 24 * 60 * 60;
+
+export class PublicError extends Error {
+  constructor(message, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
 
 export async function practice(connection, directory, enable, { storage, issuer } = {}) {
   const path = resolve(directory, "site-rounds.json");
@@ -46,15 +54,15 @@ export async function practice(connection, directory, enable, { storage, issuer 
   const clock = async () =>
     Number((await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY)).data.readBigInt64LE(32));
   const exclusive = async (action) => {
-    if (!payer) throw new Error("The practice issuer is offline");
-    if (busy) throw new Error("A practice transaction is confirming. Try again shortly.");
+    if (!payer) throw new PublicError("Devnet funding is offline", 503);
+    if (busy) throw new PublicError("A Devnet transaction is confirming. Try again shortly.");
     busy = true;
     revision++;
     let release;
     try {
       if (storage) {
         release = await storage.acquire();
-        if (!release) throw new Error("Another practice transaction is confirming. Try again shortly.");
+        if (!release) throw new PublicError("Another Devnet transaction is confirming. Try again shortly.");
         rounds = await storage.read();
       }
       return await action();
@@ -100,24 +108,24 @@ export async function practice(connection, directory, enable, { storage, issuer 
 
   return {
     enabled: Boolean(payer),
-    payerAddress,
     canPublish,
     refresh,
     rounds: () => rounds,
     generate: ({ outcome, move, leadSeconds }) => exclusive(async () => {
       if (!["cut", "hold", "void", "missing"].includes(outcome) || !["up", "down", "flat"].includes(move)) {
-        throw new Error("Choose an event outcome and BTC tape");
+        throw new PublicError("Choose an event outcome and BTC tape");
       }
       const now = await clock();
       if (rounds.some((round) => canPublish(round) && now < round.announcement
         && round.outcome === outcome && round.move === move)) {
-        throw new Error("This practice scenario is already accepting orders");
+        throw new PublicError("This market is already accepting orders");
       }
       if (await connection.getBalance(payer.publicKey) < 20_000_000) {
-        throw new Error("The practice operator’s round budget is exhausted");
+        throw new PublicError("Market opening is temporarily unavailable", 503);
       }
       const lead = Number(leadSeconds ?? process.env.EVENT_SITE_LEAD_SECONDS ?? 180);
-      if (!Number.isSafeInteger(lead) || lead < 60 || lead > 3600) throw new Error("Invalid practice entry duration");
+      const maxLead = leadSeconds == null ? 3600 : MAX_ADMIN_LEAD_SECONDS;
+      if (!Number.isSafeInteger(lead) || lead < 60 || lead > maxLead) throw new PublicError("Invalid market entry duration");
       const event = Keypair.generate();
       const history = Keypair.generate();
       const mint = Keypair.generate();
@@ -154,34 +162,34 @@ export async function practice(connection, directory, enable, { storage, issuer 
       return round.id;
     }),
     challenge(round, owner) {
-      if (!canPublish(round) || !round.funded) throw new Error("This market has no practice funding");
-      if (Object.hasOwn(round.funded, owner)) throw new Error("This wallet already claimed for this round");
+      if (!canPublish(round) || !round.funded) throw new PublicError("This market has no Devnet funding");
+      if (Object.hasOwn(round.funded, owner)) throw new PublicError("This wallet already claimed for this market");
       if (challenges.size >= 64) {
         for (const [key, entry] of challenges) if (entry.expires < Date.now()) challenges.delete(key);
-        if (challenges.size >= 64) throw new Error("Practice funding is busy");
+        if (challenges.size >= 64) throw new PublicError("Devnet funding is busy", 503);
       }
       const nonce = randomUUID();
-      const message = `Countertape Devnet practice funding\nWallet ${owner}\nMarket ${round.id}\nChallenge ${nonce}\nExpires in 120 seconds. This is a message, with no transaction or token approval.`;
+      const message = `Reaction Desk Devnet funding\nWallet ${owner}\nMarket ${round.id}\nChallenge ${nonce}\nExpires in 120 seconds. Signing approves only this message.`;
       challenges.set(nonce, { owner, id: round.id, message, expires: Date.now() + 120_000 });
       return { nonce, message };
     },
     fund: (requested, owner, { nonce, signature }) => exclusive(async () => {
       const round = rounds.find(({ id }) => id === requested.id);
-      if (!round || !canPublish(round) || !round.funded) throw new Error("This market has no practice funding");
+      if (!round || !canPublish(round) || !round.funded) throw new PublicError("This market has no Devnet funding");
       const entry = challenges.get(nonce);
       if (!entry || entry.owner !== owner || entry.id !== round.id || entry.expires < Date.now()) {
-        throw new Error("Funding challenge expired. Request a new one.");
+        throw new PublicError("Funding challenge expired. Request a new one.");
       }
       challenges.delete(nonce);
       const key = new PublicKey(owner);
       const publicKey = createPublicKey({ key: Buffer.concat([SPKI, key.toBuffer()]), format: "der", type: "spki" });
       const signed = Buffer.from(signature ?? "", "base64");
       if (signed.length !== 64 || !verify(null, Buffer.from(entry.message), publicKey, signed)) {
-        throw new Error("The wallet did not sign this funding request");
+        throw new PublicError("The wallet did not sign this funding request");
       }
       if (Object.hasOwn(round.funded, owner) || claims.has(`${round.id}/${owner}`)
         || Object.keys(round.funded).length >= 4 || await clock() >= round.announcement) {
-        throw new Error("This wallet cannot claim more test collateral for this round");
+        throw new PublicError("This wallet cannot claim more Devnet collateral for this market");
       }
       const mint = new PublicKey(round.accounts.mint);
       const ata = p.tokenAccount(mint, key);
