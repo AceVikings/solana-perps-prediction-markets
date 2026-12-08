@@ -164,13 +164,6 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .proof-card:nth-child(even), .credit-card:nth-child(even) { background: linear-gradient(150deg, #fff, #f0f4f1); }
 .proof-card:nth-child(5) { background: linear-gradient(150deg, #fff, var(--clay)); }
 
-.catalog { background: var(--paper); padding-block: clamp(38px, 7vw, 86px); }
-.catalog-list { display: grid; gap: 10px; margin-top: 24px; }
-.catalog-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 16px; padding: 17px clamp(14px, 3vw, 28px); text-align: left; border: 1px solid var(--line); border-radius: 16px; color: var(--ink); background: var(--surface); text-decoration: none; }
-.catalog-row:hover, .catalog-row[aria-pressed='true'] { border-color: var(--accent); }
-.catalog-row strong { display: block; font-family: var(--heading); }
-.catalog-row small { display: block; color: var(--muted); margin-top: 3px; }
-.catalog-row .mono { color: var(--accent); text-align: right; }
 .market-head { display: grid; grid-template-columns: 1fr minmax(280px, 360px); align-items: end; gap: clamp(20px, 4vw, 48px); padding-block: clamp(38px, 7vw, 86px) 30px; }
 .market-head p:not(.eyebrow) { max-width: 49ch; margin-top: 12px; color: var(--muted); }
 .hero-context { display: grid; gap: 9px; min-width: 0; border-top: 1px solid var(--line); padding: 16px 0 3px; }
@@ -229,14 +222,11 @@ canvas { width: 100%; height: 100%; display: block; }
 .book-row strong { text-align: right; font-family: var(--mono); overflow-wrap: anywhere; }
 .quote { margin: 8px 0 11px; padding: 9px 0; color: var(--muted); }
 .quote strong { color: var(--accent); }
-.positions, .replays { margin-block: 16px; }
-.replays { margin-bottom: 40px; }
-.replays > p { margin-top: 12px; color: var(--muted); }
+.positions { margin-block: 16px; }
 .position { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 13px 0; }
 .position h3 { margin: 0; font-size: 16px; }
 .position small { display: block; color: var(--muted); }
-.receipt-links, #archive { display: flex; flex-wrap: wrap; gap: 8px 14px; }
-#archive { margin-top: 12px; }
+.receipt-links { display: flex; flex-wrap: wrap; gap: 8px 14px; }
 details { margin-top: 8px; }
 summary { display: flex; align-items: center; color: var(--accent); cursor: pointer; font-weight: 650; }
 #new-round { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; }

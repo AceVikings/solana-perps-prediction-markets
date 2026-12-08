@@ -57,7 +57,7 @@ export function ProofCards({ market }: { market?: Market }) {
   </div>;
 }
 
-function moveValue(market?: Market) {
+export function moveValue(market?: Market) {
   if (!market?.marksReady) return null;
   const selected = market.selected.map((index) => market.marks.find((mark) => mark.index === index));
   if (selected.some((mark) => !mark)) return null;

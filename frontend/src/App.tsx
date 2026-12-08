@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { api, message, type Fill, type Listings, type Market, type TradeAction } from './api';
+import { MarketDirectory, marketHref } from './MarketDirectory';
 import { Explorer, OrderBook, Positions, ProofCards, Tape, Ticket, formatTime, marketTitle, status } from './MarketViews';
 import { base64, decode64, useWallet } from './wallet';
 
@@ -10,7 +11,8 @@ export default function App() {
   const connector = useWallet();
   const { wallet } = connector;
   const [listings, setListings] = useState<Listings>();
-  const [selected, setSelected] = useState('');
+  const [listingError, setListingError] = useState('');
+  const [location, setLocation] = useState(() => new URL(window.location.href));
   const [before, setBefore] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; market: Market }>();
   const [readError, setReadError] = useState('');
@@ -22,40 +24,75 @@ export default function App() {
   const pending = useRef<AbortController | null>(null);
   const walletDialog = useRef<HTMLDialogElement>(null);
   const practice = useRef<HTMLDetailsElement>(null);
+  const wanted = location.searchParams.get('market');
+  const detail = Boolean(wanted || ['#market-detail', '#positions'].includes(location.hash));
+  const directory = ['/markets', '/markets/'].includes(location.pathname) || ['#markets', '#replay'].includes(location.hash);
+  const selected = detail ? wanted ?? listings?.markets.find((item) => !item.archived)?.id ?? listings?.markets[0]?.id ?? '' : '';
+  const missingMarket = Boolean(wanted && listings && !listings.markets.some((item) => item.id === wanted));
   const key = JSON.stringify([selected, wallet?.address, before]);
   const market = loaded?.key === key ? loaded.market : undefined;
 
-  const pick = useCallback((id: string) => {
-    const url = new URL(window.location.href);
-    if (id) url.searchParams.set('market', id);
-    else url.searchParams.delete('market');
-    window.history.replaceState(null, '', url);
+  const navigate = useCallback((href: string, replace = false) => {
+    const url = new URL(href, window.location.origin);
+    if (url.href === window.location.href) return;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
     setBefore(null);
-    setSelected(id);
+    setLocation(url);
   }, []);
 
-  const loadMarkets = useCallback(async (wanted?: string) => {
-    const result = await api<Listings>('/markets');
-    setListings(result);
-    const requested = result.markets.find((entry) => entry.id === wanted);
-    pick(requested?.id ?? result.markets[0]?.id ?? '');
-  }, [pick]);
+  function follow(event: MouseEvent<HTMLElement>) {
+    if (!(event.target instanceof Element)) return;
+    const link = event.target.closest<HTMLAnchorElement>('a[href]');
+    if (!link || link.target || link.origin !== window.location.origin || event.defaultPrevented
+      || event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (link.href === window.location.href && link.hash) return;
+    event.preventDefault();
+    navigate(link.href);
+  }
 
   useEffect(() => {
-    let mounted = true;
-    const wanted = new URL(window.location.href).searchParams.get('market') ?? undefined;
-    void api<Listings>('/markets').then((result) => {
-      if (!mounted) return;
-      setListings(result);
-      pick(result.markets.find((entry) => entry.id === wanted)?.id ?? result.markets[0]?.id ?? '');
-    }).catch((error: unknown) => {
-      if (mounted) setNotice({ text: message(error), error: true });
+    function restore() {
+      setBefore(null);
+      setLocation(new URL(window.location.href));
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
+  useEffect(() => {
+    document.title = detail ? 'Market · Countertape' : directory ? 'Markets · Countertape' : 'Countertape';
+    const frame = window.requestAnimationFrame(() => {
+      if (location.hash && location.hash !== '#markets') {
+        const anchor = document.getElementById(location.hash.slice(1));
+        if (anchor) { anchor.scrollIntoView(); return; }
+      }
+      window.scrollTo(0, 0);
     });
-    return () => { mounted = false; };
-  }, [pick]);
+    return () => window.cancelAnimationFrame(frame);
+  }, [location, detail, directory]);
+
+  const loadMarkets = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await api<Listings>('/markets', undefined, signal);
+      if (signal?.aborted) return;
+      setListings(result);
+      setListingError('');
+    } catch (error) {
+      if (signal?.aborted) return;
+      setListingError(message(error));
+      throw error;
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (directory || detail) void loadMarkets(controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [directory, detail, loadMarkets]);
 
   const refresh = useCallback(async () => {
-    if (!selected) return;
+    if (!selected || missingMarket) return;
     pending.current?.abort();
     const controller = new AbortController();
     pending.current = controller;
@@ -72,7 +109,7 @@ export default function App() {
     } catch (error) {
       if (index === request.current && !controller.signal.aborted) setReadError(message(error));
     }
-  }, [selected, wallet?.address, before, key]);
+  }, [selected, wallet?.address, before, key, missingMarket]);
 
   useEffect(() => {
     setReadError('');
@@ -133,7 +170,8 @@ export default function App() {
     void run('Opening a Devnet practice round…', async () => {
       const { id } = await api<{ id: string }>('/round', fields);
       if (practice.current) practice.current.open = false;
-      await loadMarkets(id);
+      await loadMarkets();
+      navigate(marketHref(id), true);
       setNotice({ text: 'The new practice round is open for signed orders.' });
     });
   }
@@ -155,53 +193,41 @@ export default function App() {
 
   const controls = { market, wallet, busy, sign };
   const displayed = readError && !busy ? { text: readError, error: true, signature: notice?.signature } : notice;
-  const rounds = listings?.markets.filter((item) => !item.archived) ?? [];
   return <>
-    <header className="topbar"><div className="header wrap">
+    <header className="topbar" onClick={follow}><div className="header wrap">
       <a className="wordmark" href="/" aria-label="Countertape">Countertape<span className="mark" aria-hidden="true" /></a>
-      <nav aria-label="Main"><a href="#markets">Markets</a><a href="#positions">Positions</a><a href="#replay">Replays</a></nav>
+      <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail && location.hash !== '#replay' ? 'page' : undefined}>Markets</a>
+        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a><a href="/markets#replay">Replays</a></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>
         <button id="wallet" type="button" onClick={openWallet} disabled={busy}>{wallet ? `${wallet.name} · ${addressLabel(wallet.address)}` : 'Connect wallet'}</button></div>
     </div></header>
-    <main>
-      <section className="hero wrap" aria-labelledby="page-title">
+    <main onClick={follow}>
+      {!detail && notice?.error && <p className="notice error wrap" role="status">{notice.text}</p>}
+      {!directory && !detail && <section className="hero wrap" aria-labelledby="page-title">
         <p className="mono eyebrow">Event reaction markets</p>
         <h1 id="page-title">Trade the move<br /><em>after the news.</em></h1>
         <p className="intro">Choose an event, take a view on how prices will react, and set the most you can lose.</p>
         <div className="hero-actions">
-          <a href="#markets" className="cta primary">Browse markets <span aria-hidden="true">↗</span></a>
-          <a href="#replay" className="cta quiet">Compare past outcomes</a>
+          <a href="/markets" className="cta primary">Browse markets <span aria-hidden="true">↗</span></a>
+          <a href="/markets#replay" className="cta quiet">Compare past outcomes</a>
         </div>
-      </section>
-      <section className="catalog" id="markets" aria-labelledby="catalog-title"><div className="wrap">
-        <div><p className="mono eyebrow">Solana Devnet</p><h2 id="catalog-title">Reaction markets</h2></div>
-        <div className="catalog-list">
-          {rounds.map((item) => <button className="catalog-row" key={item.id} type="button"
-            aria-pressed={selected === item.id} disabled={busy} onClick={() => {
-              pick(item.id);
-              document.getElementById('market-detail')?.scrollIntoView();
-            }}>
-            <span><strong>Fed decision · BTC perpetual</strong><small>{marketTitle(item)}</small></span>
-            <span className="mono">View market <span aria-hidden="true">↗</span></span>
-          </button>)}
-          {rounds.length === 0 && <p className="muted">{listings?.readOnly ? 'Live order entry is offline. Settled Devnet markets are available below.'
-            : listings ? 'No practice rounds are listed.' : 'Loading Devnet markets…'}</p>}
-          <a className="catalog-row" href="#replay"><span><strong>Settled markets</strong><small>Compare Cut, Hold, flat, down, and refund receipts.</small></span>
-            <span className="mono">Browse replays <span aria-hidden="true">↗</span></span></a>
-        </div>
-      </div></section>
+      </section>}
+      {directory && !detail && <MarketDirectory listings={listings} error={listingError} refresh={() => void loadMarkets().catch(() => {})} />}
+      {detail && <div className="wrap detail-back"><a href="/markets">← All markets</a></div>}
+      {detail && missingMarket && <section className="wrap"><h1>Market unavailable</h1><p>Check the shared link or choose another market.</p></section>}
+      {detail && !missingMarket && <>
       <section className="market-head wrap" id="market-detail" aria-labelledby="market-title">
-        <div><p className="mono eyebrow">Selected market</p><h2 id="market-title">Fed decision · BTC perpetual</h2>
+        <div><p className="mono eyebrow">{market?.archived ? 'Settled Devnet replay' : 'Devnet market'}</p><h1 id="market-title">Fed decision · BTC perpetual</h1>
           <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut.</p></div>
         <aside className="hero-context">
           <div className="hero-status"><span className="signal" /><strong id="phase" data-live={Boolean(market?.open)}>{status(market)}</strong></div>
           <label htmlFor="series" className="mono">MARKET</label>
-          <select id="series" value={selected} disabled={busy || !listings} onChange={(event) => pick(event.target.value)}>
+          <select id="series" value={selected} disabled={busy || !listings} onChange={(event) => navigate(marketHref(event.target.value, location.hash), true)}>
             {!listings && <option value="">Loading Devnet markets…</option>}
             {listings?.markets.map((item) => <option key={item.id} value={item.id}>{marketTitle(item)}</option>)}
           </select>
           <div className="time-row"><span>{market ? `Entry cutoff ${formatTime(market.book.cutoff)}` : '—'}</span>
-            <button className="quiet" type="button" disabled={busy} onClick={() => selected ? void refresh() : void loadMarkets().catch((error: unknown) => setNotice({ text: message(error), error: true }))}>Refresh</button></div>
+            <button className="quiet" type="button" disabled={busy} onClick={() => selected && !listingError ? void refresh() : void loadMarkets().catch(() => {})}>Refresh</button></div>
           {listings?.operator && <details ref={practice} id="practice"><summary>Start a practice round</summary>
             <form id="new-round" onSubmit={newRound}>
               <label>Test Fed result<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
@@ -213,21 +239,13 @@ export default function App() {
       </section>
       <ProofCards market={market} />
       <div className="trade-band"><div className="wrap">
-        <p id="notice" className={`notice${displayed?.error ? ' error' : ''}`} role="status" aria-live="polite">{displayed?.text}{displayed?.signature && <> <Explorer label="Transaction" address={displayed.signature} transaction /></>}</p>
+        <p id="notice" className={`notice${displayed?.error || listingError ? ' error' : ''}`} role="status" aria-live="polite">{displayed?.text ?? listingError}{displayed?.signature && <> <Explorer label="Transaction" address={displayed.signature} transaction /></>}</p>
         <div className="trading"><div className="market-column"><Tape market={market} /><OrderBook {...controls} /></div>
           <Ticket {...controls} operator={listings?.testFunding ?? listings?.operator} fund={() => void fund()} />
         </div>
         <Positions {...controls} page={before} older={() => setBefore(market?.before ?? null)} latest={() => setBefore(null)} signatures={signatures} lookup={(fill) => void lookup(fill)} />
       </div></div>
-      <section id="replay" className="panel replays wrap">
-        <div className="heading"><div><p className="mono eyebrow">Verified Devnet receipts</p><h2>The same tape. Two payouts.</h2></div></div>
-        <p>Compare confirmed settlements with BTC up 2%, then inspect the flat, down and refund cases.</p>
-        <div id="archive" className="flex flex-wrap items-center">{listings?.markets.filter((item) => item.archived).map((item) =>
-          <button key={item.id} type="button" className="quiet text-countertape-accent" aria-pressed={selected === item.id} disabled={busy} onClick={() => {
-            pick(item.id);
-            document.getElementById('market-detail')?.scrollIntoView();
-          }}>{item.title}</button>)}</div>
-      </section>
+      </>}
     </main>
     <dialog ref={walletDialog} id="wallet-dialog" aria-labelledby="wallet-title">
       <form method="dialog"><button className="quiet close" aria-label="Close wallet chooser">Close</button></form>
