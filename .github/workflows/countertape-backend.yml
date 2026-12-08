@@ -75,7 +75,9 @@ jobs:
     if: >-
       github.event_name != 'pull_request' &&
       github.ref == 'refs/heads/main' &&
-      vars.COUNTERTAPE_BACKEND_RELEASE == 'true'
+      vars.COUNTERTAPE_BACKEND_RELEASE == 'true' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.operation == 'publish') ||
+      vars.COUNTERTAPE_ECS_SERVICE != '')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 35
