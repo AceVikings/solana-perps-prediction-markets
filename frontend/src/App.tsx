@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEve
 import { api, message, type Fill, type Listings, type Market, type TradeAction } from './api';
 import { HowItWorks } from './HowItWorks';
 import { MarketDirectory, marketHref } from './MarketDirectory';
-import { Explorer, OrderBook, Positions, ProofCards, Tape, Ticket, formatTime, marketTitle, status } from './MarketViews';
+import { Explorer, MarketFacts, OrderBook, Positions, SettlementSummary, Tape, Ticket, formatMarketTime, marketTitle, status } from './MarketViews';
 import { base64, decode64, useWallet } from './wallet';
 
 type Notice = { text: string; error?: boolean; signature?: string };
@@ -16,7 +16,7 @@ export default function App() {
   const [listingError, setListingError] = useState('');
   const [location, setLocation] = useState(() => new URL(window.location.href));
   const [before, setBefore] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState<{ key: string; market: Market }>();
+  const [loaded, setLoaded] = useState<{ id: string; key: string; market: Market }>();
   const [readError, setReadError] = useState('');
   const [notice, setNotice] = useState<Notice>();
   const [busy, setBusy] = useState(false);
@@ -36,6 +36,11 @@ export default function App() {
   const missingMarket = Boolean(wanted && listings && !listings.markets.some((item) => item.id === wanted));
   const key = JSON.stringify([selected, wallet?.address, before]);
   const market = loaded?.key === key ? loaded.market : undefined;
+  const view = loaded?.id === selected ? loaded.market : undefined;
+  const orderEntryOpen = Boolean(view?.open && !view.archived);
+  const receipt = view && !orderEntryOpen ? view.fills.find((fill) => fill.settlement !== 'Pending') : undefined;
+  const hasLockedFills = view && BigInt(view.book.fillReserves) > 0n;
+  const marketAnchorReady = Boolean(location.hash && view);
 
   const navigate = useCallback((href: string, replace = false) => {
     const url = new URL(href, window.location.origin);
@@ -75,7 +80,7 @@ export default function App() {
       window.scrollTo(0, 0);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location, detail, directory, settlements]);
+  }, [location, detail, directory, settlements, marketAnchorReady]);
 
   const loadMarkets = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -109,7 +114,7 @@ export default function App() {
       const next = await api<Market>(`/market?${query}`, undefined, controller.signal);
       if (index === request.current && !controller.signal.aborted) {
         setReadError('');
-        setLoaded({ key, market: next });
+        setLoaded({ id: selected, key, market: next });
       }
     } catch (error) {
       if (index === request.current && !controller.signal.aborted) setReadError(message(error));
@@ -196,13 +201,14 @@ export default function App() {
     finally { walletDialog.current?.close(); }
   }
 
-  const controls = { market, wallet, busy, sign };
+  const controls = { market: readError ? undefined : market, wallet, busy, sign };
   const displayed = readError && !busy ? { text: readError, error: true, signature: notice?.signature } : notice;
   return <>
     <header className="topbar" onClick={follow}><div className="header wrap">
       <a className="wordmark" href="/"><img src="/eventside.png" width="25" height="25" alt="" />{name}<span className="mark" aria-hidden="true" /></a>
       <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail ? 'page' : undefined}>Markets</a>
-        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a></nav>
+        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a>
+        <span className="mobile-network mono">Solana Devnet</span></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>
         <button id="wallet" type="button" onClick={openWallet} disabled={busy}>{wallet ? `${wallet.name} · ${addressLabel(wallet.address)}` : 'Connect wallet'}</button></div>
     </div></header>
@@ -218,37 +224,50 @@ export default function App() {
         </div>
       </section><HowItWorks /></>}
       {directory && !detail && <MarketDirectory listings={listings} error={listingError} refresh={() => void loadMarkets().catch(() => {})} />}
-      {detail && <div className="wrap detail-back"><a href="/markets">← All markets</a></div>}
+      {detail && <nav className="wrap detail-back" aria-label="Market navigation"><a href="/markets">← All markets</a>
+        {view && !view.archived && <a href="#positions">Market positions <span aria-hidden="true">↓</span></a>}
+      </nav>}
       {detail && missingMarket && <section className="wrap"><h1>Market unavailable</h1><p>Check the shared link or choose another market.</p></section>}
       {detail && !missingMarket && <>
       <section className="market-head wrap" id="market-detail" aria-labelledby="market-title">
-        <div><p className="mono eyebrow">{market?.archived ? 'Settled market' : 'Devnet market'}</p><h1 id="market-title">Fed decision · BTC perpetual</h1>
-          <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut.</p></div>
-        <aside className="hero-context">
-          <div className="hero-status"><span className="signal" /><strong id="phase" data-live={Boolean(market?.open)}>{status(market)}</strong></div>
-          <label htmlFor="series" className="mono">MARKET</label>
-          <select id="series" value={selected} disabled={busy || !listings} onChange={(event) => navigate(marketHref(event.target.value, location.hash), true)}>
-            {!listings && <option value="">Loading Devnet markets…</option>}
-            {listings?.markets.map((item) => <option key={item.id} value={item.id}>{marketTitle(item)}</option>)}
-          </select>
-          <div className="time-row"><span>{market ? `Entry cutoff ${formatTime(market.book.cutoff)}` : '—'}</span>
-            <button className="quiet" type="button" disabled={busy} onClick={() => selected && !listingError ? void refresh() : void loadMarkets().catch(() => {})}>Refresh</button></div>
-          {listings?.operator && <details ref={practice} id="practice"><summary>Open a market</summary>
-            <form id="new-round" onSubmit={newRound}>
-              <label>Fed decision input<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
-              <label>BTC mark input<select name="move"><option value="up">Up 2%</option><option value="down">Down 2%</option><option value="flat">Flat</option></select></label>
-              <button type="submit" disabled={busy}>Open market</button>
-            </form><small>The event and BTC marks come from separate on-chain sources.</small>
-          </details>}
-        </aside>
+        <div><p className="mono eyebrow">BTC perpetual</p><h1 id="market-title">Fed decision</h1>
+          {orderEntryOpen && <p>Trade how BTC responds to a rate cut, hold, or hike.</p>}</div>
+        <div className="market-context">
+          <p className="market-state" data-open={orderEntryOpen}><i aria-hidden="true" /><strong id="phase" data-live={orderEntryOpen}>{status(view)}</strong></p>
+          {view && orderEntryOpen && <p className="market-cutoff"><span>Orders close</span> <time dateTime={new Date(Number(view.book.cutoff) * 1_000).toISOString()}>{formatMarketTime(view.book.cutoff)}</time></p>}
+        </div>
       </section>
-      <ProofCards market={market} />
       <div className="trade-band"><div className="wrap">
         <p id="notice" className={`notice${displayed?.error || listingError ? ' error' : ''}`} role="status" aria-live="polite">{displayed?.text ?? listingError}{displayed?.signature && <> <Explorer label="Transaction" address={displayed.signature} transaction /></>}</p>
-        <div className="trading"><div className="market-column"><Tape market={market} /><OrderBook {...controls} /></div>
-          <Ticket {...controls} operator={market?.testFunding ?? listings?.testFunding ?? listings?.operator} fund={() => void fund()} />
-        </div>
-        <Positions {...controls} page={before} older={() => setBefore(market?.before ?? null)} latest={() => setBefore(null)} signatures={signatures} lookup={(fill) => void lookup(fill)} />
+        {view && orderEntryOpen && <div className="trading">
+          <Ticket key={selected} {...controls} operator={market?.testFunding ?? listings?.testFunding ?? listings?.operator} fund={() => void fund()} connect={openWallet} />
+          <OrderBook {...controls} market={view} busy={busy || !controls.market} />
+        </div>}
+        {view && !orderEntryOpen && !view.archived && (hasLockedFills || !receipt) && <p className="closed-info">{hasLockedFills
+          ? view.canSettle ? 'Matched trades can now settle or refund. Review your options in Market positions.' : 'Order entry is closed. Matched trades are waiting for settlement evidence.'
+          : 'This market is closed to new orders. You can still manage unfilled orders below.'}</p>}
+        {view && receipt && <SettlementSummary market={view} fill={receipt} signature={signatures[receipt.address]} lookup={(fill) => void lookup(fill)} />}
+        {view && <Positions {...controls} market={view.archived ? view : controls.market} expand={location.hash === '#positions'} page={before}
+          older={() => setBefore(market?.before ?? null)} latest={() => setBefore(null)} signatures={signatures} lookup={(fill) => void lookup(fill)} connect={openWallet} />}
+        {!view && (listingError || readError) && <button className="quiet" type="button" onClick={() => selected ? void refresh() : void loadMarkets().catch(() => {})}>Retry market data</button>}
+        <details className="panel market-details"><summary>Market data and rules <span aria-hidden="true">+</span></summary>
+          <div className="market-settings">
+            <label htmlFor="series">Switch market<select id="series" value={selected} disabled={busy || !listings} onChange={(event) => navigate(marketHref(event.target.value, location.hash), true)}>
+              {!listings && <option value="">Loading Devnet markets…</option>}
+              {listings?.markets.map((item) => <option key={item.id} value={item.id}>{marketTitle(item)}</option>)}
+            </select></label>
+            <button className="quiet" type="button" disabled={busy} onClick={() => selected && !listingError ? void refresh() : void loadMarkets().catch(() => {})}>Refresh</button>
+          </div>
+          <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut. BTC’s price move uses four marks before and four after the decision, capped at ±3% for payout.</p>
+          {view && <><MarketFacts market={view} /><Tape market={view} /></>}
+        </details>
+        {listings?.operator && <details ref={practice} id="practice" className="panel market-details"><summary>Open a market</summary>
+          <form id="new-round" onSubmit={newRound}>
+            <label>Fed decision input<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
+            <label>BTC mark input<select name="move"><option value="up">Up 2%</option><option value="down">Down 2%</option><option value="flat">Flat</option></select></label>
+            <button type="submit" disabled={busy}>Open market</button>
+          </form>
+        </details>}
       </div></div>
       </>}
     </main>

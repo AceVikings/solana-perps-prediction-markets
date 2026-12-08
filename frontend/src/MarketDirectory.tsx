@@ -1,15 +1,10 @@
 import { useEffect, useState } from 'react';
 import { api, type Fill, type Listings, type Market, type MarketListing } from './api';
 import { MarketExamples } from './MarketExamples';
-import { activeOrders, formatAmount, formatTime, marketTitle, moveValue, status } from './MarketViews';
+import { formatAmount, formatMarketTime, marketTitle, moveValue, status } from './MarketViews';
 
-const date = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const archiveOrder = ['cut', 'hold', 'down', 'flat', 'void', 'missing'];
 const actionArrow = <span aria-hidden="true">↗</span>;
-const roundTime = (seconds: number | string) => {
-  const timestamp = Number(seconds);
-  return `${date.format(timestamp * 1000)} · ${formatTime(timestamp)}`;
-};
 
 type Snapshot = Market | 'unavailable';
 
@@ -73,20 +68,17 @@ function ArchiveCard({ item, snapshot }: { item: MarketListing; snapshot?: Snaps
   </a>;
 }
 
-function PracticeCard({ item, snapshot }: { item: MarketListing; snapshot?: Snapshot }) {
+function MarketRow({ item, snapshot }: { item: MarketListing; snapshot?: Snapshot }) {
   const market = snapshot === 'unavailable' ? undefined : snapshot;
   const announcement = market?.book.announcement ?? item.announcement;
-  const fill = market?.fills[0];
-  return <a className="practice-card" href={marketHref(item.id)}>
-    <div className="practice-topic"><span className="practice-symbol" aria-hidden="true">₿</span>
-      <div><h3>Fed decision · BTC perpetual</h3><p>{announcement ? roundTime(announcement) : marketTitle(item)}</p></div>
+  return <a className="market-row" href={marketHref(item.id)}>
+    <div className="market-topic"><span className="market-symbol" aria-hidden="true">₿</span>
+      <div><h3>Fed decision · BTC perpetual</h3>{!market?.open && <p>{announcement ? formatMarketTime(announcement) : marketTitle(item)}</p>}</div>
     </div>
-    <div className="practice-fact"><span className="mono">Entry cutoff</span><strong>{market ? formatTime(market.book.cutoff) : '—'}</strong></div>
-    <div className="practice-fact"><span className="mono">{market?.open ? 'Eligible orders' : 'BTC window move'}</span>
-      <strong>{market?.open ? activeOrders(market).length : moveValue(market) ?? '—'}</strong></div>
-    <div className="practice-action"><span className="archive-state mono" data-open={market?.open}>
+    <div className="market-row-fact">{market?.open && <><span>Orders close</span><strong>{formatMarketTime(market.book.cutoff)}</strong></>}</div>
+    <div className="market-row-action"><span className="archive-state mono" data-open={market?.open}>
       {snapshot === 'unavailable' ? 'Data unavailable' : status(market)}</span>
-      <span>{market?.open ? 'Open order book' : fill ? 'View market receipt' : 'View market'} {actionArrow}</span>
+      <span>{market?.open ? 'Trade market' : 'View market'} {actionArrow}</span>
     </div>
   </a>;
 }
@@ -111,55 +103,63 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
         }));
       }
     };
-    const ordered = [...listings.markets].sort((a, b) => Number(Boolean(b.archived)) - Number(Boolean(a.archived))
-      || archiveOrder.indexOf(a.id) - archiveOrder.indexOf(b.id));
-    const rounds = listings.markets.filter((item) => !item.archived);
+    const rounds = listings.markets.filter((item) => !item.archived).sort((a, b) => (b.announcement ?? 0) - (a.announcement ?? 0));
+    const archives = listings.markets.filter((item) => item.archived).sort((a, b) => archiveOrder.indexOf(a.id) - archiveOrder.indexOf(b.id));
+    let readingRounds = false;
+    async function readRounds() {
+      if (readingRounds || controller.signal.aborted) return;
+      readingRounds = true;
+      try { await read(rounds); }
+      finally { readingRounds = false; }
+    }
     setChecking(true);
-    void read(ordered).finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    void readRounds().finally(() => { if (!controller.signal.aborted) setChecking(false); });
+    void read(archives);
     const timer = window.setInterval(() => {
-      if (!document.hidden) void read(rounds);
+      if (!document.hidden) void readRounds();
     }, 20_000);
     return () => { window.clearInterval(timer); controller.abort(); };
   }, [listings]);
 
   const rounds = listings?.markets.filter((item) => !item.archived) ?? [];
+  const open = rounds.filter(({ id }) => {
+    const snapshot = snapshots[id];
+    return snapshot && snapshot !== 'unavailable' && snapshot.open && !snapshot.archived;
+  }).sort((a, b) => (b.announcement ?? 0) - (a.announcement ?? 0));
+  const other = rounds.filter((item) => !open.includes(item));
+  const unavailable = other.some(({ id }) => snapshots[id] === 'unavailable');
   const archive = [...listings?.markets.filter((item) => item.archived) ?? []]
     .sort((a, b) => archiveOrder.indexOf(a.id) - archiveOrder.indexOf(b.id));
   return <div className="directory">
     <section className="directory-intro wrap" aria-labelledby="directory-title">
-      <div><p className="mono eyebrow">Solana Devnet</p><h1 id="directory-title">Markets<span>.</span></h1>
-        <p>Pick how a price might react to an event. Each side flips direction depending on the outcome.</p></div>
-      <div className="directory-links"><a href="#order-books">Order books <span aria-hidden="true">↓</span></a>
-        <a href="#settlements">Past settlements <span aria-hidden="true">↓</span></a>
-        <a href="#examples">Market examples <span aria-hidden="true">↓</span></a></div>
+      <div><h1 id="directory-title">Markets</h1>
+        <p>Choose an event and trade how you expect its outcome to move the price.</p></div>
+      <nav className="directory-links" aria-label="Markets sections"><a href="#settlements">Past settlements <span aria-hidden="true">↓</span></a>
+        <a href="#examples">Payout examples <span aria-hidden="true">↓</span></a>
+        <a href="/#how-it-works">How it works {actionArrow}</a></nav>
     </section>
-    <div className="wrap"><Comparison cut={snapshots.cut} hold={snapshots.hold} /></div>
     <div className="directory-body wrap">
       <section id="order-books" aria-labelledby="order-books-title">
-        <div className="directory-heading"><div><h2 id="order-books-title">Order books</h2>
-          <p>Trade the BTC perpetual reaction to a Fed decision on Solana Devnet.</p></div>
-          <button className="quiet" type="button" onClick={refresh} disabled={checking}>Refresh data</button></div>
-        <div className="practice-list">
-          {error ? <p className="directory-empty" role="status">{error}</p> : rounds.length
-            ? rounds.map((item) => <PracticeCard key={item.id} item={item} snapshot={snapshots[item.id]} />)
-            : <p className="directory-empty" role="status">{listings?.readOnly ? 'Order entry is temporarily unavailable. Past settlements are available below.'
-              : listings ? 'No markets are listed.' : 'Loading Devnet markets…'} {listings?.operator && <a href="/markets#market-detail">Open a market {actionArrow}</a>}</p>}
+        <div className="directory-heading"><h2 id="order-books-title">Open markets</h2>
+          <button className="quiet" type="button" onClick={refresh} disabled={checking}>Refresh</button></div>
+        <div className="market-list">
+          {error && <p className="directory-empty" role="status">{error}</p>}
+          {open.length ? open.map((item) => <MarketRow key={item.id} item={item} snapshot={snapshots[item.id]} />)
+            : !error && <p className="directory-empty" role="status">{listings?.readOnly ? 'Order entry is temporarily unavailable. You can still view past settlements.'
+              : !listings || checking ? 'Checking which markets are open…' : unavailable ? 'Some market states are unavailable. Open an order book below to check it directly.' : 'No markets are currently open.'}
+              {listings?.operator && <> <a href="/markets#market-detail">Open a market {actionArrow}</a></>}</p>}
         </div>
+        {other.length > 0 && <details className="market-history"><summary>Other order books <span>{other.length}</span></summary>
+          <div className="market-list">{other.map((item) => <MarketRow key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
+        </details>}
       </section>
       <section id="settlements" aria-labelledby="settlements-title">
         <div className="directory-heading"><div><h2 id="settlements-title">Past settlements</h2>
           <p>See how each market resolved, what BTC did, and who received the payout.</p></div></div>
         <div className="archive-grid">{archive.map((item) => <ArchiveCard key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
+        {archive.some((item) => item.id === 'cut') && archive.some((item) => item.id === 'hold') && <Comparison cut={snapshots.cut} hold={snapshots.hold} />}
       </section>
       <MarketExamples />
-      <section className="directory-guide" aria-labelledby="guide-title">
-        <h2 id="guide-title">How the payout works</h2>
-        <ol>
-          <li><strong>Pick a side</strong><p>In the Fed market, Side A is BTC up after a cut or down after no cut. Side B takes the opposite view.</p></li>
-          <li><strong>Read the move</strong><p>Four price marks before and four after the announcement give the percentage move. The payout calculation caps it at ±3%.</p></li>
-          <li><strong>Check the credit</strong><p>Each side’s starting payout is 30 USDC per unit. The move shifts it between sides. A void event or missing proof returns their original deposits.</p></li>
-        </ol>
-      </section>
     </div>
   </div>;
 }
