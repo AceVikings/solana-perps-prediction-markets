@@ -211,7 +211,7 @@ dialog h2 { font-size: 32px; }
   :root { --nav-height: 99px; --radius: 22px; }
   .wrap { width: calc(100% - 32px); }
   .header { flex-wrap: wrap; gap: 0 8px; padding-block: 5px; }
-  .header nav { order: 3; width: 100%; gap: 20px; }
+  .header nav { order: 3; width: 100%; gap: clamp(8px, 3vw, 20px); }
   .header nav a { font-size: 13px; }
   .network { display: none; }
   .mobile-network { display: inline; margin-left: auto; color: var(--muted); white-space: nowrap; }
@@ -222,6 +222,9 @@ dialog h2 { font-size: 32px; }
   .cta { min-height: 56px; gap: 14px; padding-inline: 14px; font-size: 14px; }
   .panel { padding: 15px; }
   .axis { font-size: 8px; }
+}
+@media (max-width: 360px) {
+  .header nav:has(a[href='/#how-it-works']) .network-chain { display: none; }
 }
 @media (prefers-reduced-motion: no-preference) {
   a, button { transition: background-color 240ms, border-color 240ms, color 240ms, transform 240ms; }

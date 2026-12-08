@@ -75,7 +75,11 @@ export default function App() {
     const frame = window.requestAnimationFrame(() => {
       if (location.hash && location.hash !== '#markets') {
         const anchor = document.getElementById(settlements ? 'settlements' : location.hash.slice(1));
-        if (anchor) { anchor.scrollIntoView(); return; }
+        if (anchor) {
+          anchor.scrollIntoView();
+          if (anchor.id === 'how-it-works') document.getElementById('how-title')?.focus({ preventScroll: true });
+          return;
+        }
       }
       window.scrollTo(0, 0);
     });
@@ -208,7 +212,8 @@ export default function App() {
       <a className="wordmark" href="/"><img src="/eventside.png" width="25" height="25" alt="" />{name}<span className="mark" aria-hidden="true" /></a>
       <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail ? 'page' : undefined}>Markets</a>
         <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a>
-        <span className="mobile-network mono">Solana Devnet</span></nav>
+        {!directory && !detail && <a href="/#how-it-works">How it works</a>}
+        <span className="mobile-network mono"><span className="network-chain">Solana </span>Devnet</span></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>
         <button id="wallet" type="button" onClick={openWallet} disabled={busy}>{wallet ? `${wallet.name} · ${addressLabel(wallet.address)}` : 'Connect wallet'}</button></div>
     </div></header>

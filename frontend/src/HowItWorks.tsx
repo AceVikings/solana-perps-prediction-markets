@@ -22,7 +22,7 @@ export function HowItWorks() {
   return <section id="how-it-works" className="how-band" aria-labelledby="how-title">
     <div className="wrap how-grid">
       <div className="how-intro">
-        <h2 id="how-title">How it works</h2>
+        <h2 id="how-title" tabIndex={-1}>How it works</h2>
         <p>Trade how an asset reacts to an event, with a loss limit you set before the news.</p>
       </div>
       <section className="how-payout" aria-labelledby="how-payout-title">
