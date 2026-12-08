@@ -11,8 +11,8 @@ export function MarketExamples() {
   const { appliedMove, credits } = reactionCredits(move);
 
   return <section id="examples" aria-labelledby="examples-title">
-    <div className="directory-heading"><div><h2 id="examples-title">Market examples</h2>
-      <p>Apply the same payout rule to different events. These hypothetical markets are for exploring payouts.</p></div></div>
+    <div className="directory-heading"><div><h2 id="examples-title">Payout examples</h2>
+      <p>Change the event or the price move to see how credits shift between the two sides.</p></div></div>
     <div className="example-grid">
       <fieldset className="example-events">
         <legend className="mono">Choose an event</legend>

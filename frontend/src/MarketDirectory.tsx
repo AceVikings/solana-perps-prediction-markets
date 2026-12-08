@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Fill, type Listings, type Market, type MarketListing } from './api';
 import { MarketExamples } from './MarketExamples';
-import { formatAmount, formatMarketDate, formatMarketTime, marketTitle, moveValue, outcomeLabel, status } from './MarketViews';
+import { activeOrders, formatAmount, formatMarketDate, formatMarketTime, marketTitle, moveValue, outcomeLabel, status } from './MarketViews';
 
 const archiveOrder = ['cut', 'hold', 'down', 'flat', 'void', 'missing'];
 const actionArrow = <span aria-hidden="true">↗</span>;
@@ -75,13 +75,15 @@ function MarketRow({ item, snapshot }: { item: MarketListing; snapshot?: Snapsho
   const market = snapshot === 'unavailable' ? undefined : snapshot;
   const announcement = market?.book.announcement ?? item.announcement;
   const reference = market?.reference ?? item.reference;
+  const depth = activeOrders(market).length;
   return <a className="market-row" href={marketHref(item.id)}>
     <div className="market-topic"><span className="market-symbol" aria-hidden="true">₿</span>
       <div><h3>{reference?.title ?? 'Fed decision'} · BTC perpetual</h3>
         {reference ? <p>Historical event · {formatMarketDate(reference.releasedAt)}</p>
           : !market?.open && <p>{announcement ? formatMarketTime(announcement) : marketTitle(item)}</p>}</div>
     </div>
-    <div className="market-row-fact">{market?.open && <><span>Orders close</span><strong>{formatMarketTime(market.book.cutoff)}</strong></>}</div>
+    <div className="market-row-fact">{market?.open && <><span>Orders close</span><strong>{formatMarketTime(market.book.cutoff)}</strong>
+      <span>{depth} open {depth === 1 ? 'order' : 'orders'}</span></>}</div>
     <div className="market-row-action"><span className="archive-state mono" data-open={market?.open}>
       {snapshot === 'unavailable' ? 'Data unavailable' : status(market)}</span>
       <span>{market?.open ? 'Trade market' : 'View market'} {actionArrow}</span>
