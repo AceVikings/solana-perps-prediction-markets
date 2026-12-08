@@ -168,7 +168,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 
 .market-head { display: grid; grid-template-columns: 1fr minmax(280px, 360px); align-items: end; gap: clamp(20px, 4vw, 48px); padding-block: clamp(38px, 7vw, 86px) 30px; }
 .market-head p:not(.eyebrow) { max-width: 49ch; margin-top: 12px; color: var(--muted); }
-.hero-context { display: grid; gap: 9px; min-width: 0; border-top: 1px solid var(--line); padding: 16px 0 3px; }
+.hero-context { display: grid; gap: 9px; min-width: 0; padding: 16px 0 3px; }
 .hero-context select, .ticket select { width: 100%; }
 .hero-status, .time-row, .heading, .feed, .balance, .reserved { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .hero-status { justify-content: flex-start; font-size: 15px; }
