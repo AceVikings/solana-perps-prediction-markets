@@ -1,0 +1,158 @@
+name: Countertape backend
+
+on:
+  pull_request:
+    paths:
+      - backend/**
+      - demo/protocol.mjs
+      - demo/transactions.mjs
+      - demo/market.mjs
+      - demo/practice.mjs
+      - demo/receipts.mjs
+      - demo/devnet-replays.json
+      - .github/workflows/countertape-backend.yml
+  push:
+    branches: [main]
+    paths:
+      - backend/**
+      - demo/protocol.mjs
+      - demo/transactions.mjs
+      - demo/market.mjs
+      - demo/practice.mjs
+      - demo/receipts.mjs
+      - demo/devnet-replays.json
+      - .github/workflows/countertape-backend.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Build backend image
+        run: docker build --file backend/Dockerfile --tag countertape-backend:ci .
+      - name: Smoke test backend
+        env:
+          EVENT_DEMO_RPC: https://api.devnet.solana.com
+          COUNTERTAPE_ORIGINS: https://countertape.example
+        run: |
+          set -euo pipefail
+          docker run --detach --name countertape-backend-ci \
+            --env EVENT_DEMO_RPC --env COUNTERTAPE_ORIGINS \
+            --publish 127.0.0.1:8080:8080 countertape-backend:ci
+          trap 'docker rm --force countertape-backend-ci >/dev/null' EXIT
+          for _ in {1..25}; do
+            if curl --fail --silent --max-time 3 http://127.0.0.1:8080/healthz; then
+              curl --fail --silent --max-time 5 -D - -o /dev/null \
+                -X OPTIONS -H 'Origin: https://countertape.example' \
+                http://127.0.0.1:8080/api/draft \
+                | grep -qi '^access-control-allow-origin: https://countertape\.example'
+              test "$(curl --silent --max-time 5 -o /dev/null -w '%{http_code}' \
+                -X OPTIONS -H 'Origin: https://unapproved.example' \
+                http://127.0.0.1:8080/api/draft)" = 403
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs countertape-backend-ci
+          exit 1
+
+  deploy:
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      vars.COUNTERTAPE_BACKEND_RELEASE == 'true'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: read
+      id-token: write
+    environment: countertape-devnet
+    concurrency:
+      group: countertape-backend-devnet
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.COUNTERTAPE_AWS_REGION || 'us-east-1' }}
+      AWS_ROLE_ARN: ${{ vars.COUNTERTAPE_AWS_ROLE_ARN }}
+      ECR_REPOSITORY: ${{ vars.COUNTERTAPE_ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ vars.COUNTERTAPE_ECS_CLUSTER }}
+      ECS_SERVICE: ${{ vars.COUNTERTAPE_ECS_SERVICE }}
+      ECS_CONTAINER: ${{ vars.COUNTERTAPE_ECS_CONTAINER || 'countertape-backend' }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Require environment configuration
+        run: |
+          set -euo pipefail
+          : "${AWS_ROLE_ARN:?Set COUNTERTAPE_AWS_ROLE_ARN}"
+          : "${ECR_REPOSITORY:?Set COUNTERTAPE_ECR_REPOSITORY}"
+          : "${ECS_CLUSTER:?Set COUNTERTAPE_ECS_CLUSTER}"
+          : "${ECS_SERVICE:?Set COUNTERTAPE_ECS_SERVICE}"
+      - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
+        with:
+          aws-region: ${{ env.AWS_REGION }}
+          role-to-assume: ${{ env.AWS_ROLE_ARN }}
+          role-session-name: countertape-backend-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Publish backend image and deploy by digest
+        run: |
+          set -euo pipefail
+          work_dir=$(mktemp -d)
+          trap 'rm -rf "$work_dir"' EXIT
+
+          aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" > "$work_dir/service.json"
+          current_task=$(jq -er '.services[] | select(.status == "ACTIVE" and .deploymentController.type == "ECS") | .taskDefinition' "$work_dir/service.json")
+          aws ecs describe-task-definition --task-definition "$current_task" --include TAGS > "$work_dir/current-task.json"
+          current_arch=$(jq -r '.taskDefinition.runtimePlatform.cpuArchitecture // "X86_64"' "$work_dir/current-task.json")
+          if [[ "$current_arch" != X86_64 ]]; then
+            echo 'The deployment target requires an x86_64 ECS task definition.' >&2
+            exit 1
+          fi
+          jq -e --arg container "$ECS_CONTAINER" \
+            '[.taskDefinition.containerDefinitions[] | select(.name == $container)] | length == 1' \
+            "$work_dir/current-task.json" >/dev/null
+
+          repository_uri=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" \
+            --query 'repositories[0].repositoryUri' --output text)
+          registry=${repository_uri%%/*}
+          image_tag="$GITHUB_SHA"
+          if ! image_digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+            --image-ids "imageTag=$image_tag" --query 'imageDetails[0].imageDigest' --output text \
+            2>"$work_dir/ecr-error"); then
+            if ! grep -Fq 'ImageNotFoundException' "$work_dir/ecr-error"; then
+              cat "$work_dir/ecr-error" >&2
+              exit 1
+            fi
+            aws ecr get-login-password | docker login --username AWS --password-stdin "$registry"
+            docker build --file backend/Dockerfile --tag "$repository_uri:$image_tag" .
+            docker push "$repository_uri:$image_tag"
+            image_digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+              --image-ids "imageTag=$image_tag" --query 'imageDetails[0].imageDigest' --output text)
+          fi
+          [[ "$image_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+
+          task_input=$(aws ecs register-task-definition --generate-cli-skeleton input)
+          jq --arg container "$ECS_CONTAINER" --arg image "$repository_uri@$image_digest" \
+            --argjson supported "$task_input" '
+              (.taskDefinition + {tags: (.tags // [])})
+              | with_entries(select(.key as $key | $supported | has($key)))
+              | .containerDefinitions |= map(if .name == $container then .image = $image else . end)
+            ' "$work_dir/current-task.json" > "$work_dir/new-task.json"
+          target_task=$(aws ecs register-task-definition --cli-input-json "file://$work_dir/new-task.json" \
+            --query 'taskDefinition.taskDefinitionArn' --output text)
+          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$target_task" >/dev/null
+          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+          observed_task=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            | jq -er '.services[0].deployments[] | select(.status == "PRIMARY") | .taskDefinition')
+          if [[ "$observed_task" != "$target_task" ]]; then
+            echo 'ECS stabilized on a different task definition. Check the deployment events.' >&2
+            exit 1
+          fi
