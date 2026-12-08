@@ -130,10 +130,14 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
   }, [listings]);
 
   const rounds = listings?.markets.filter((item) => !item.archived) ?? [];
+  const hasOrders = ({ id }: MarketListing) => {
+    const snapshot = snapshots[id];
+    return snapshot && snapshot !== 'unavailable' ? activeOrders(snapshot).length > 0 : false;
+  };
   const open = rounds.filter(({ id }) => {
     const snapshot = snapshots[id];
     return snapshot && snapshot !== 'unavailable' && snapshot.open && !snapshot.archived;
-  }).sort((a, b) => (b.announcement ?? 0) - (a.announcement ?? 0));
+  }).sort((a, b) => Number(hasOrders(b)) - Number(hasOrders(a)) || (b.announcement ?? 0) - (a.announcement ?? 0));
   const settled = rounds.filter(({ id }) => {
     const snapshot = snapshots[id];
     return snapshot && snapshot !== 'unavailable' && !snapshot.open && BigInt(snapshot.book.fillReserves) === 0n
