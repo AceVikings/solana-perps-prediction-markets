@@ -77,7 +77,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       vars.COUNTERTAPE_BACKEND_RELEASE == 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.operation == 'publish') ||
-      vars.COUNTERTAPE_ECS_SERVICE != '')
+      vars.COUNTERTAPE_ECS_SERVICE_ARN != '')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -93,8 +93,7 @@ jobs:
       AWS_ROLE_ARN: ${{ vars.COUNTERTAPE_AWS_ROLE_ARN }}
       ECR_REPOSITORY: ${{ vars.COUNTERTAPE_ECR_REPOSITORY }}
       ECS_CLUSTER: ${{ vars.COUNTERTAPE_ECS_CLUSTER }}
-      ECS_SERVICE: ${{ vars.COUNTERTAPE_ECS_SERVICE }}
-      ECS_CONTAINER: ${{ vars.COUNTERTAPE_ECS_CONTAINER || 'countertape-backend' }}
+      ECS_SERVICE_ARN: ${{ vars.COUNTERTAPE_ECS_SERVICE_ARN }}
       PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
@@ -107,7 +106,7 @@ jobs:
           : "${ECR_REPOSITORY:?Set COUNTERTAPE_ECR_REPOSITORY}"
           if [[ "$PUBLISH_ONLY" != true ]]; then
             : "${ECS_CLUSTER:?Set COUNTERTAPE_ECS_CLUSTER}"
-            : "${ECS_SERVICE:?Set COUNTERTAPE_ECS_SERVICE}"
+            : "${ECS_SERVICE_ARN:?Set COUNTERTAPE_ECS_SERVICE_ARN}"
           fi
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
@@ -120,20 +119,6 @@ jobs:
           set -euo pipefail
           work_dir=$(mktemp -d)
           trap 'rm -rf "$work_dir"' EXIT
-
-          if [[ "$PUBLISH_ONLY" != true ]]; then
-            aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" > "$work_dir/service.json"
-            current_task=$(jq -er '.services[] | select(.status == "ACTIVE" and .deploymentController.type == "ECS") | .taskDefinition' "$work_dir/service.json")
-            aws ecs describe-task-definition --task-definition "$current_task" --include TAGS > "$work_dir/current-task.json"
-            current_arch=$(jq -r '.taskDefinition.runtimePlatform.cpuArchitecture // "X86_64"' "$work_dir/current-task.json")
-            if [[ "$current_arch" != X86_64 ]]; then
-              echo 'The deployment target requires an x86_64 ECS task definition.' >&2
-              exit 1
-            fi
-            jq -e --arg container "$ECS_CONTAINER" \
-              '[.taskDefinition.containerDefinitions[] | select(.name == $container)] | length == 1' \
-              "$work_dir/current-task.json" >/dev/null
-          fi
 
           repository_uri=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" \
             --query 'repositories[0].repositoryUri' --output text)
@@ -159,20 +144,31 @@ jobs:
             exit 0
           fi
 
-          task_input=$(aws ecs register-task-definition --generate-cli-skeleton input)
-          jq --arg container "$ECS_CONTAINER" --arg image "$image" \
-            --argjson supported "$task_input" '
-              (.taskDefinition + {tags: (.tags // [])})
-              | with_entries(select(.key as $key | $supported | has($key)))
-              | .containerDefinitions |= map(if .name == $container then .image = $image else . end)
-            ' "$work_dir/current-task.json" > "$work_dir/new-task.json"
-          target_task=$(aws ecs register-task-definition --cli-input-json "file://$work_dir/new-task.json" \
-            --query 'taskDefinition.taskDefinitionArn' --output text)
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$target_task" >/dev/null
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
-          observed_task=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
-            | jq -er '.services[0].deployments[] | select(.status == "PRIMARY") | .taskDefinition')
-          if [[ "$observed_task" != "$target_task" ]]; then
-            echo 'ECS stabilized on a different task definition. Check the deployment events.' >&2
-            exit 1
+          aws ecs describe-express-gateway-service --service-arn "$ECS_SERVICE_ARN" > "$work_dir/service.json"
+          jq -e '.service | select(.status.statusCode == "ACTIVE") | .activeConfigurations
+            | select(length == 1) | .[0] | select((.cpuArchitecture // "X86_64") == "X86_64")' \
+            "$work_dir/service.json" > "$work_dir/current.json"
+          endpoint=$(jq -er '.ingressPaths[] | select(.accessType == "PUBLIC") | .endpoint | select(startswith("https://"))' "$work_dir/current.json")
+          target_task=$(jq -er '.taskDefinitionArn' "$work_dir/current.json")
+          if [[ "$(jq -er '.primaryContainer.image' "$work_dir/current.json")" != "$image" ]]; then
+            jq -e --arg image "$image" '.primaryContainer | .image = $image' \
+              "$work_dir/current.json" > "$work_dir/container.json"
+            target_task=$(aws ecs update-express-gateway-service --service-arn "$ECS_SERVICE_ARN" \
+              --primary-container "file://$work_dir/container.json" \
+              | jq -er '.service.targetConfiguration.taskDefinitionArn')
           fi
+
+          for _ in {1..80}; do
+            if aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_ARN" \
+                | jq -e --arg task "$target_task" '.services[0] | .desiredCount > 0 and
+                  .runningCount == .desiredCount and (.deployments | length == 1) and
+                  .deployments[0].taskDefinition == $task' >/dev/null \
+                && curl --fail --silent --max-time 8 "$endpoint/healthz" \
+                  | jq -e '.status == "ok" and .cluster == "devnet"' >/dev/null; then
+              printf 'Verified Devnet health at %s/healthz\n' "$endpoint" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo 'The expected ECS task did not become healthy. Check the deployment events.' >&2
+          exit 1
