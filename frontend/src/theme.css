@@ -86,6 +86,7 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 }
 .header { min-height: var(--nav-height); display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-family: var(--heading); font-size: 22px; font-weight: 800; letter-spacing: -.065em; }
+.wordmark img { display: block; flex: 0 0 auto; }
 .mark { display: block; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--red); }
 .header nav, .account { display: flex; gap: clamp(12px, 2.25vw, 28px); align-items: center; }
 .account { gap: 12px; }

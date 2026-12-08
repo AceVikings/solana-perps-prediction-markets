@@ -5,6 +5,6 @@ import './theme.css';
 import './markets.css';
 
 const root = document.getElementById('root');
-if (!root) throw new Error('Reaction Desk could not mount');
+if (!root) throw new Error('Eventside could not mount');
 
 createRoot(root).render(<StrictMode><App /></StrictMode>);

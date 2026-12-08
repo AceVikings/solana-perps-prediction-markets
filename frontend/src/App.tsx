@@ -5,7 +5,7 @@ import { Explorer, OrderBook, Positions, ProofCards, Tape, Ticket, formatTime, m
 import { base64, decode64, useWallet } from './wallet';
 
 type Notice = { text: string; error?: boolean; signature?: string };
-const name = 'Reaction Desk';
+const name = 'Eventside';
 const addressLabel = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
 export default function App() {
@@ -199,7 +199,7 @@ export default function App() {
   const displayed = readError && !busy ? { text: readError, error: true, signature: notice?.signature } : notice;
   return <>
     <header className="topbar" onClick={follow}><div className="header wrap">
-      <a className="wordmark" href="/">{name}<span className="mark" aria-hidden="true" /></a>
+      <a className="wordmark" href="/"><img src="/eventside.png" width="25" height="25" alt="" />{name}<span className="mark" aria-hidden="true" /></a>
       <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail ? 'page' : undefined}>Markets</a>
         <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>

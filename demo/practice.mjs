@@ -169,7 +169,7 @@ export async function practice(connection, directory, enable, { storage, issuer 
         if (challenges.size >= 64) throw new PublicError("Devnet funding is busy", 503);
       }
       const nonce = randomUUID();
-      const message = `Reaction Desk Devnet funding\nWallet ${owner}\nMarket ${round.id}\nChallenge ${nonce}\nExpires in 120 seconds. Signing approves only this message.`;
+      const message = `Eventside Devnet funding\nWallet ${owner}\nMarket ${round.id}\nChallenge ${nonce}\nExpires in 120 seconds. Signing approves only this message.`;
       challenges.set(nonce, { owner, id: round.id, message, expires: Date.now() + 120_000 });
       return { nonce, message };
     },
