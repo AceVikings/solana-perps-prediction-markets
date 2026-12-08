@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Countertape · Trade the reaction</title>
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/client.js"></script>
+</head>
+<body>
+  <header class="topbar"><div class="header wrap">
+    <a class="wordmark" href="/" aria-label="Countertape">Countertape<span class="mark" aria-hidden="true"></span></a>
+    <nav aria-label="Main"><a href="#market">Market</a><a href="#positions">Positions</a><a href="#replay">Replays</a></nav>
+    <div class="account"><span class="network"><i></i> Solana Devnet</span><button id="wallet" type="button">Connect wallet</button></div>
+  </div></header>
+  <main>
+    <section class="hero wrap" aria-labelledby="page-title">
+        <p class="mono eyebrow">FOMC decision <span>×</span> BTC perpetual</p>
+        <h1 id="page-title">Trade the<br><em>reaction.</em></h1>
+        <p class="intro">Pick how BTC responds to a Fed cut or hold. Pair with the opposite view and lock your maximum loss before the decision.</p>
+        <div class="hero-actions">
+          <a href="#trade-ticket" class="cta primary">Open trade ticket <span aria-hidden="true">↗</span></a>
+          <a href="#replay" class="cta quiet">Compare payouts</a>
+        </div>
+    </section>
+    <section class="ticker" aria-label="Devnet market snapshot">
+      <div class="ticker-track">
+        <div class="ticker-item mono" id="ticker-live">FOMC RATE DECISION · BTC PERP MARKS · SOLANA DEVNET</div>
+        <div class="ticker-item mono" id="ticker-copy" aria-hidden="true">FOMC RATE DECISION · BTC PERP MARKS · SOLANA DEVNET</div>
+      </div>
+    </section>
+    <section class="market-head wrap" id="market" aria-labelledby="market-title">
+      <div><p class="mono eyebrow">Event market</p><h2 id="market-title">Fed decision, BTC response.</h2><p class="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut.</p></div>
+      <aside class="hero-context">
+        <div class="hero-status"><span class="signal"></span><strong id="phase">Loading market</strong></div>
+        <label for="series" class="mono">MARKET</label>
+        <select id="series" aria-label="Market"><option>Loading Devnet markets…</option></select>
+        <div class="time-row"><span id="announcement">—</span><button class="quiet" id="refresh" type="button">Refresh</button></div>
+        <details id="practice" hidden><summary>Start a practice round</summary>
+          <form id="new-round">
+            <label>Test Fed result<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
+            <label>Test BTC tape<select name="move"><option value="up">Up 2%</option><option value="down">Down 2%</option><option value="flat">Flat</option></select></label>
+            <button type="submit">Open round</button>
+          </form>
+          <small>Separate on-chain test feeds provide this round’s market inputs.</small>
+        </details>
+      </aside>
+    </section>
+    <div class="proof-grid wrap" aria-label="Key market figures">
+      <div class="proof-card"><strong id="stat-cap">±3%</strong><span class="mono">BTC return cap</span></div>
+      <div class="proof-card"><strong id="stat-orders">—</strong><span class="mono">Eligible orders</span></div>
+      <div class="proof-card"><strong id="stat-reserve">—</strong><span class="mono">Test USDC reserved</span></div>
+      <div class="proof-card"><strong id="stat-escrow">—</strong><span class="mono">Test USDC escrowed</span></div>
+      <div class="proof-card"><strong id="stat-proof">—</strong><span class="mono">Anchors verified</span></div>
+    </div>
+    <div class="trade-band"><div class="wrap">
+    <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    <div class="trading">
+      <div class="market-column">
+        <section class="panel tape">
+          <div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div class="heading"><div><p class="mono eyebrow">Source-owned marks</p><h2>BTC perp tape</h2></div><output id="move">—</output></div>
+          <div class="plot"><canvas id="chart" role="img" aria-label="BTC mark observations for the Fed reaction window"></canvas></div>
+          <div class="axis mono"><span>PRE · T−9 TO −6</span><span>DECISION</span><span>POST · T+6 TO +9</span></div>
+          <div class="feed"><span id="event-state">Fed source pending</span><span id="proof-state">Waiting for marks</span></div>
+          <div id="credits" class="credit-strip" hidden></div>
+        </section>
+        <section class="panel book">
+          <div class="heading"><div><p class="mono eyebrow">Price-time priority</p><h2>Order book</h2></div><span id="depth" class="mono"></span></div>
+          <div id="book" class="orders"></div>
+          <div id="quote" class="quote"></div>
+          <button id="cross" class="primary" type="button" disabled>Cross eligible orders</button>
+        </section>
+      </div>
+      <aside class="panel ticket" id="trade-ticket">
+        <div class="heading"><div><p class="mono eyebrow">Loss-limit order</p><h2>Place your view</h2></div></div>
+        <div class="balance"><span>Available test USDC</span><strong id="balance">—</strong><small id="sol"></small></div>
+        <button id="fund" class="quiet fund" type="button" hidden>Get test funds</button>
+        <form id="ticket">
+          <fieldset>
+            <legend class="mono">REACTION VIEW</legend>
+            <label class="side first"><input type="radio" name="side" value="0" checked><span><strong>Cut up / No Cut down</strong><small>BTC rallies on a cut.</small></span></label>
+            <label class="side second"><input type="radio" name="side" value="1"><span><strong>Cut down / No Cut up</strong><small>BTC falls on a cut.</small></span></label>
+          </fieldset>
+          <div class="fields">
+            <label>Max loss per unit<input name="limit" inputmode="decimal" value="34" required><small>0–60 test USDC</small></label>
+            <label>Whole units<input name="units" type="number" min="1" max="1000000" step="1" value="1" required></label>
+          </div>
+          <label>Order expiry<select name="expiry"><option value="cutoff">Market cutoff</option><option value="60">In 1 minute</option><option value="300">In 5 minutes</option></select></label>
+          <div class="reserved"><span>Total reserve</span><output id="reserve">34 USDC</output></div>
+          <p id="ticket-state" class="muted"></p>
+          <button id="place" class="primary" type="submit" disabled>Sign loss-limit order</button>
+          <small class="muted">Orders reserve test collateral. Each match sets the exact maximum loss for both traders.</small>
+        </form>
+      </aside>
+    </div>
+    <section id="positions" class="panel positions">
+      <div class="heading"><div><p class="mono eyebrow">Orders and fills</p><h2>Positions</h2></div><button id="older" class="quiet" type="button" hidden>Older fills</button></div>
+      <div id="own-orders"></div><div id="positions-list"></div>
+    </section>
+    </div></div>
+    <section id="replay" class="panel replays wrap">
+      <div class="heading"><div><p class="mono eyebrow">Verified Devnet receipts</p><h2>The same tape. Two payouts.</h2></div></div>
+      <p>Compare confirmed settlements with BTC up 2%, then inspect the flat, down and refund cases.</p>
+      <div id="archive"></div>
+    </section>
+    <section class="closing-band">
+      <div class="wrap">
+        <p class="mono eyebrow">Countertape on Solana Devnet</p>
+        <h2>Follow the fill.<br>Read the proof.</h2>
+        <p>Inspect the two source accounts and the wallet credits for every resolved position.</p>
+        <a href="#positions" class="cta primary">Explore position receipts <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  </main>
+  <dialog id="wallet-dialog" aria-labelledby="wallet-title">
+    <form method="dialog"><button class="quiet close" aria-label="Close wallet chooser">Close</button></form>
+    <h2 id="wallet-title">Connect a wallet</h2>
+    <p>Use a Solana wallet with Devnet enabled.</p>
+    <div id="wallets"></div>
+    <button id="practice-wallet" class="quiet" type="button">Create a practice wallet</button>
+    <p class="muted">The practice wallet is for test funds and lives in this tab. Keep this tab open while you trade.</p>
+  </dialog>
+</body>
+</html>
