@@ -13,7 +13,14 @@ const dataDirectory = resolve(process.env.EVENT_DEMO_DIR ?? "../.context/devnet"
 const port = Number(process.env.EVENT_DEMO_PORT ?? 4173);
 const origin = `http://127.0.0.1:${port}`;
 const canTrade = process.env.EVENT_DEMO_WRITE === "1";
-const cases = ["cut", "hold", "missing", "void"];
+const cases = [
+  { id: "cut", outcome: "cut", move: "up" },
+  { id: "hold", outcome: "hold", move: "up" },
+  { id: "missing", outcome: "missing", move: "up" },
+  { id: "void", outcome: "void", move: "up" },
+  { id: "flat", outcome: "hold", move: "flat" },
+  { id: "down", outcome: "cut", move: "down" },
+];
 const files = {
   "/": ["index.html", "text/html"],
   "/style.css": ["style.css", "text/css"],
@@ -24,22 +31,22 @@ const serialize = (value) => JSON.stringify(
 );
 let signing = false;
 
-async function replay(outcome) {
+async function replay({ id, outcome, move }) {
   let state;
   let localState = true;
   try {
-    state = JSON.parse(await readFile(resolve(dataDirectory, `${network}-${outcome}-up.json`), "utf8"));
+    state = JSON.parse(await readFile(resolve(dataDirectory, `${network}-${outcome}-${move}.json`), "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
     localState = false;
-    if (network !== "devnet") return { outcome };
+    if (network !== "devnet") return { id };
     try {
       const archive = JSON.parse(await readFile(new URL("./devnet-replays.json", import.meta.url), "utf8"));
-      state = archive[outcome];
+      state = archive[id];
     } catch (archiveError) {
       if (archiveError.code !== "ENOENT") throw archiveError;
     }
-    if (!state) return { outcome };
+    if (!state) return { id };
   }
   const { series, fill, history, event, market, markProgram, eventProgram } = state.accounts;
   const records = await connection.getMultipleAccountsInfo(
@@ -66,18 +73,24 @@ async function replay(outcome) {
   if (receipt && receipt.series.toBase58() !== series) {
     throw new Error("Replay fill belongs to a different series");
   }
+  if (book.announcement !== marksAccount.data.readBigInt64LE(8)
+      || book.announcement !== eventAccount.data.readBigInt64LE(40)) {
+    throw new Error("Replay source timestamps differ from the pinned series");
+  }
+  const announcement = Number(book.announcement);
   const tape = Array.from({ length: marksAccount.data.readUInt32LE(16) }, (_, index) => ({
-    time: Number(marksAccount.data.readBigInt64LE(20 + index * 16)) - state.announcement,
+    time: Number(marksAccount.data.readBigInt64LE(20 + index * 16)) - announcement,
     price: Number(marksAccount.data.readBigUInt64LE(28 + index * 16)),
   }));
 
   return {
-    outcome,
-    canTrade: localState && canTrade && Boolean(state.traders),
+    id,
+    canTrade: move === "up" && localState && canTrade && Boolean(state.traders),
     interactive: state.interactive ?? false,
     traders: state.traders,
     now: Number(clock.data.readBigInt64LE(32)),
-    announcement: state.announcement,
+    announcement,
+    cutoff: Number(book.cutoff),
     eventOutcome: ["Open", "Cut", "No Cut", "Void"][eventAccount.data[48]],
     series: book,
     fill: receipt,

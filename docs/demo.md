@@ -53,7 +53,7 @@ npm --prefix demo run demo -- status hold up
 
 `all` prepares a new series and SPL test mint, then submits two signed orders, tests the 59 USDC non-cross, cancels and replaces the second order, crosses the pair, and waits for settlement. It prints transaction links, checks both wallet credits and the vault balance, and attempts a second settlement to verify the program rejects it.
 
-Run `all cut up` for the opposite Fed result with the same percentage move. Use `all missing up` for a deadline refund and `all void up` for an explicit source void. The CLI supports `up`, `down`, and `flat`. The browser compares the `up` runs.
+Run `all cut up` for the opposite Fed result with the same percentage move. Use `all missing up` for a deadline refund, `all void up` for an explicit void, `all hold flat` for neutral credits, or `all cut down` for a BTC selloff on Cut. The browser can read all six recordings.
 
 The final BTC checkpoint is **nine minutes after the announcement**. Use `prepare`, `match`, and `finish` to run the stages separately. Start matching before the fixed cutoff. The publisher submits the terminal event during the configured proof window. `status` reads recorded chain state. The SPL test mint is issued by the demo and uses six decimals.
 
@@ -80,3 +80,28 @@ EVENT_DEMO_NETWORK=local npm --prefix demo run demo -- all void up
 ```
 
 The same order, SPL escrow, and settlement instructions run on both clusters. The external demo source programs let you choose the event result and price path. Source qualification for any live series is tracked in the [build plan](build-plan.md).
+
+## Devnet deployment
+
+| Program | Devnet account |
+| --- | --- |
+| Event Sensitivity book and escrow | [HEm9WA9…gqva](https://explorer.solana.com/address/HEm9WA9cVtc2UMwxXGQJEmqVByyAuZZctpMnhH8fgqva?cluster=devnet) |
+| Fed decision test feed | [CUPoiDh…bcMx](https://explorer.solana.com/address/CUPoiDhuffFBxA4vWyJWvJQKvCRvkdhUGgfk3bM1bcMx?cluster=devnet) |
+| BTC mark test feed | [GgrQAQc…5HTcbS](https://explorer.solana.com/address/GgrQAQcVPSTqEYdv1fZ5Yr4bwfyZisVUpySieo9HTcbS?cluster=devnet) |
+
+The downloaded market executable matched the built sBPFv3 file. Its SHA-256 is `2f5a8331435156a5943025c3def83aac8924b2fd39ace12caa45414d556de774`. The two test feed programs have separate owners and program IDs, with upgrade authority on the dedicated test payer.
+
+### Verified receipts
+
+Each replay used a single unit with 32 and 28 test USDC deposited. The Devnet program credited both wallets in one settlement transaction and rejected a second settlement attempt.
+
+| Case | Credits to the two traders | Devnet evidence |
+| --- | --- | --- |
+| Fed Cut, BTC +2% | 50 / 10 | [Settlement](https://explorer.solana.com/tx/4qSTBvj274rWVU4SaKBVDgGkAbyh9x4Zy6SabNaNBYzUyhL3W7pdx6kGQSXNm9BC5qwWiTT5s9DVHo267H2AmKoA?cluster=devnet) |
+| Fed Hold, BTC +2% | 10 / 50 | [Settlement](https://explorer.solana.com/tx/5Xsd2nr1L1eRTWjL5xUf6c6YGn35pLr4AFosAiwZZMkK13NKnp2SAMwjzbCwvNyXc9iLHjUCxpnEJtduPizo1fDr?cluster=devnet) |
+| Fed Hold, BTC flat | 30 / 30 | [Settlement](https://explorer.solana.com/tx/4ZVdyRuvDCo4PLaeYMe2Re64oAkV8KJXQga3kVy63BiLmFzFRZ2AwsgQ3kritWFyTeW7c4udH6Mis2LPgvKFVNSq?cluster=devnet) |
+| Fed Cut, BTC −2% | 10 / 50 | [Settlement](https://explorer.solana.com/tx/3yx8CaqjNw2v1C9LSMGCAjibUNg3kdmaCAGPdDrP7ZRsayN43EssLgL83MFLn9dYNjKrQhvda59KxNqb8xoGrUtP?cluster=devnet) |
+| Missing event proof at deadline | 32 / 28 refunded | [Settlement](https://explorer.solana.com/tx/5Fm3MPv3KQ2crhe45CF9f9JiyLLozLAsgoKEPVXwAkA8KGay6RGzoo6M96MaifCGJxATg7pS6V4Gv8rFExtRHWSk?cluster=devnet) |
+| Explicit source void, signed from the browser | 32 / 28 refunded | [Settlement](https://explorer.solana.com/tx/yTaGafMZev5vjNyMHSBuGeThowDd7DKEn9t6wwGRre4ELJ1dJSYJUVbEKEBQwVSzuugUJcQrTiyabj1rcTjY1cT?cluster=devnet) |
+
+The replay’s committed manifest contains public account addresses and transaction signatures. It loads without test wallets or local setup records.

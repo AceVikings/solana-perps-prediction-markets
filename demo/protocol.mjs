@@ -150,6 +150,8 @@ export function decodeSeries(data) {
     markProgram: new PublicKey(data.subarray(104, 136)),
     mint: new PublicKey(data.subarray(136, 168)),
     vault: new PublicKey(data.subarray(168, 200)),
+    announcement: data.readBigInt64LE(200),
+    cutoff: data.readBigInt64LE(208),
     nextFill: data.readBigUInt64LE(240),
     orderReserves: data.readBigUInt64LE(248),
     fillReserves: data.readBigUInt64LE(256),

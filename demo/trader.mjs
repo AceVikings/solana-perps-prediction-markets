@@ -64,7 +64,7 @@ export async function trade(connection, directory, network, request) {
       const nonce = randomBytes(8).readBigUInt64LE();
       signature = await send(connection, payer, [p.place(
         a, key.publicKey, wallet, Number(request.side), quantity(request.units),
-        lossLimit(request.limit), state.announcement, nonce,
+        lossLimit(request.limit), book.cutoff, nonce,
       )], [key]);
       state.signatures[request.trader === "second" ? "secondOrder" : "firstOrder"] = signature;
       break;

@@ -13,7 +13,7 @@ let store = null;
 let unavailable = false;
 let signing = false;
 
-const selected = () => store?.replays.find((item) => item.outcome === outcome);
+const selected = () => store?.replays.find((item) => item.id === outcome);
 
 function usdc(amount) {
   const value = BigInt(amount);
@@ -134,12 +134,21 @@ function showPosition(replay) {
     });
     const label = noPayout ? "Matched deposits refunded" : "Settlement credits · USDC";
     const descriptions = {
-      Cut: "The Fed cut and BTC rose. The first trader’s reaction view receives the larger credit.",
-      "No Cut": "The Fed held and BTC rose. The second trader’s reaction view receives the larger credit.",
       "Missing proof": "The event proof deadline elapsed while the test market was still open. Both traders received their matched deposits back.",
       "Source void": "The source market returned an explicit void. Both traders received their matched deposits back.",
     };
-    amounts(label, fill.credits.map(usdc), details, descriptions[fill.settlement]);
+    let explanation = descriptions[fill.settlement];
+    if (!explanation) {
+      const fed = fill.settlement === "Cut" ? "The Fed cut" : "The Fed held";
+      if (fill.btcDirection === 0) {
+        explanation = `${fed} and BTC was flat. Each trader receives 30 test USDC per unit.`;
+      } else {
+        const direction = fill.btcDirection > 0 ? "rose" : "fell";
+        const winner = BigInt(fill.credits[0]) > BigInt(fill.credits[1]) ? "first" : "second";
+        explanation = `${fed} and BTC ${direction}. The ${winner} trader’s reaction view receives the larger credit.`;
+      }
+    }
+    amounts(label, fill.credits.map(usdc), details, explanation);
   } else {
     amounts("Awaiting the next on-chain step", ["—", "—"], ["", ""],
       fill?.settlement === "Pending"
@@ -223,8 +232,8 @@ function bestPair(replay) {
 function showTrade(replay) {
   element("trade").hidden = !replay?.canTrade;
   if (!replay?.canTrade) return;
-  const open = replay.eventOutcome === "Open" && replay.now < replay.announcement;
-  element("expiry").textContent = `Cutoff ${new Date(replay.announcement * 1000).toISOString().slice(11, 19)} UTC`;
+  const open = replay.eventOutcome === "Open" && replay.now < replay.cutoff;
+  element("expiry").textContent = `Cutoff ${new Date(replay.cutoff * 1000).toISOString().slice(11, 19)} UTC`;
   const book = element("open-orders");
   book.replaceChildren();
   for (const order of replay.series.orders) {
@@ -265,7 +274,8 @@ function showTrade(replay) {
   }
   element("place-order").querySelector("button").disabled = signing || !open;
   element("cross-live").disabled = signing || !open || !canCross;
-  element("finalize-live").disabled = signing || open || outcome === "missing" || replay.eventOutcome !== "Open";
+  element("finalize-live").disabled = signing || replay.now < replay.announcement
+    || outcome === "missing" || replay.eventOutcome !== "Open";
   element("settle-live").disabled = signing || replay.fill?.settlement !== "Pending";
 }
 
