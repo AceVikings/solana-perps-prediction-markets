@@ -20,7 +20,7 @@ export class PublicError extends Error {
   }
 }
 
-export async function practice(connection, directory, enable, { storage, issuer } = {}) {
+export async function practice(connection, directory, enable, { storage, issuer, references = {} } = {}) {
   const path = resolve(directory, "site-rounds.json");
   let rounds = [];
   try { rounds = storage ? await storage.read() : JSON.parse(await readFile(path, "utf8")); }
@@ -111,13 +111,16 @@ export async function practice(connection, directory, enable, { storage, issuer 
     canPublish,
     refresh,
     rounds: () => rounds,
-    generate: ({ outcome, move, leadSeconds }) => exclusive(async () => {
-      if (!["cut", "hold", "void", "missing"].includes(outcome) || !["up", "down", "flat"].includes(move)) {
+    generate: ({ outcome, move, leadSeconds, referenceId }) => exclusive(async () => {
+      const record = typeof referenceId === "string" && Object.hasOwn(references, referenceId) ? references[referenceId] : null;
+      if (referenceId !== undefined && !record) throw new PublicError("Choose a published historical event");
+      if (!record && (!["cut", "hold", "void", "missing"].includes(outcome) || !["up", "down", "flat"].includes(move))) {
         throw new PublicError("Choose an event outcome and BTC tape");
       }
+      const settlementOutcome = record?.outcome ?? outcome;
       const now = await clock();
       if (rounds.some((round) => canPublish(round) && now < round.announcement
-        && round.outcome === outcome && round.move === move)) {
+        && (record ? round.referenceId === referenceId : !round.referenceId && round.outcome === outcome && round.move === move))) {
         throw new PublicError("This market is already accepting orders");
       }
       if (await connection.getBalance(payer.publicKey) < 20_000_000) {
@@ -139,12 +142,11 @@ export async function practice(connection, directory, enable, { storage, issuer 
         p.createTokenAccount(payer.publicKey, a.vault, a.series, a.mint),
       ], [mint]);
       const announcement = await clock() + lead;
-      const eventDeadline = announcement + (outcome === "missing" ? 20 : 300);
+      const eventDeadline = announcement + (settlementOutcome === "missing" ? 20 : 300);
       const markDeadline = announcement + 555;
       const prices = { up: 102_000, down: 98_000, flat: 100_000 };
-      const marks = [-600, ...p.offsets].map((offset) => ({
-        timestamp: announcement + offset, price: offset < 0 ? 100_000 : prices[move],
-      }));
+      const samples = record?.marks ?? [-600, ...p.offsets].map((offset) => [offset, offset < 0 ? 100_000 : prices[move]]);
+      const marks = samples.map(([offset, price]) => ({ timestamp: announcement + offset, price }));
       const setupTx = await send(connection, payer, [
         await account(a.eventProgram, event, 57),
         p.initEvent(a.eventProgram, payer.publicKey, a.event, announcement),
@@ -153,7 +155,8 @@ export async function practice(connection, directory, enable, { storage, issuer 
         p.initialize(a, payer.publicKey, announcement, eventDeadline, markDeadline),
       ], [event, history]);
       const round = {
-        id: a.series.toBase58(), outcome, move, announcement, eventDeadline, markDeadline,
+        id: a.series.toBase58(), outcome: settlementOutcome, announcement, eventDeadline, markDeadline,
+        ...(record ? { referenceId, reference: record.reference } : { move }),
         accounts: Object.fromEntries(Object.entries(a).map(([name, value]) => [name, value.toBase58()])),
         setupTx, funded: {}, issuer: payerAddress,
       };

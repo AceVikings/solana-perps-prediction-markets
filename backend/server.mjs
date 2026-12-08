@@ -27,6 +27,7 @@ const storage = bucket && stateStore(bucket, process.env.COUNTERTAPE_STATE_KEY ?
 const connection = await connect("devnet");
 const directory = process.env.EVENT_DEMO_DIR ? resolve(process.env.EVENT_DEMO_DIR)
   : fileURLToPath(new URL("../.context/devnet/", import.meta.url));
+const references = JSON.parse(await readFile(new URL("./reference-markets.json", import.meta.url), "utf8"));
 function issuerKey(value) {
   try {
     if (/^[a-f0-9]{64}$/.test(value)) return Keypair.fromSeed(Buffer.from(value, "hex"));
@@ -37,6 +38,7 @@ function issuerKey(value) {
 }
 const issuer = await practice(connection, directory, enabled, {
   storage,
+  references,
   issuer: enabled && secret ? issuerKey(secret) : undefined,
 });
 const archived = Object.entries(JSON.parse(await readFile(new URL("../demo/devnet-replays.json", import.meta.url), "utf8")))
@@ -263,7 +265,7 @@ createServer(async (request, response) => {
     if (url.pathname === "/api/markets") return respond(response, {
       operator: local && !adminToken && issuer.enabled,
       testFunding: issuer.enabled,
-      markets: [...issuer.rounds().map(({ id, announcement }) => ({ id, announcement })),
+      markets: [...issuer.rounds().map(({ id, announcement, reference }) => ({ id, announcement, reference })),
         ...archived.map(({ id }) => ({ id, title: archivedNames[id], archived: true }))],
     });
     if (url.pathname === "/api/market") {
@@ -280,7 +282,7 @@ createServer(async (request, response) => {
         return respond(response, { error: "Invalid wallet address or fills cursor" }, 400);
       }
       const view = await marketSnapshot(connection, config, owner, cursor);
-      return respond(response, { ...view, archived: !config.funded, testFunding: issuer.canPublish(config),
+      return respond(response, { ...view, reference: config.reference, archived: !config.funded, testFunding: issuer.canPublish(config),
         claimed: owner && Boolean(config.funded?.[owner.toBase58()]), signatures: config.signatures });
     }
     if (url.pathname === "/api/settlement") {

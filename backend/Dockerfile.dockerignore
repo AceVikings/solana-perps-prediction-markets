@@ -2,6 +2,7 @@
 !backend/
 !backend/package.json
 !backend/package-lock.json
+!backend/reference-markets.json
 !backend/*.mjs
 backend/*.test.mjs
 backend/*.spec.mjs

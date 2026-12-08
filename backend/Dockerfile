@@ -11,6 +11,7 @@ RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
     && npm cache clean --force
 
 COPY backend/*.mjs ./backend/
+COPY backend/reference-markets.json ./backend/
 COPY demo/protocol.mjs demo/transactions.mjs demo/market.mjs demo/practice.mjs demo/receipts.mjs demo/devnet-replays.json ./demo/
 
 USER node

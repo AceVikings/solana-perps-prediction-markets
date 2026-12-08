@@ -1,0 +1,179 @@
+{
+  "us-inflation-2024-12": {
+    "reference": {
+      "title": "U.S. inflation report",
+      "question": "Was U.S. headline inflation below 3.0% year over year?",
+      "outcomes": [
+        "Below 3.0%",
+        "3.0% or higher"
+      ],
+      "releasedAt": 1736947800,
+      "eventSource": "BLS inflation release",
+      "eventUrl": "https://www.bls.gov/news.release/archives/cpi_01152025.htm",
+      "marksUrl": "https://data.binance.vision/data/futures/um/daily/markPriceKlines/BTCUSDT/1m/BTCUSDT-1m-2025-01-15.zip",
+      "markDecimals": 8,
+      "result": "2.9% year over year"
+    },
+    "outcome": "cut",
+    "marks": [
+      [
+        -600,
+        9697000000000
+      ],
+      [
+        -540,
+        9703400000000
+      ],
+      [
+        -480,
+        9700684550000
+      ],
+      [
+        -420,
+        9699910000000
+      ],
+      [
+        -360,
+        9714535559091
+      ],
+      [
+        300,
+        9853284229545
+      ],
+      [
+        360,
+        9839530000000
+      ],
+      [
+        420,
+        9833540000000
+      ],
+      [
+        480,
+        9837340000000
+      ],
+      [
+        540,
+        9835180000000
+      ]
+    ]
+  },
+  "us-jobs-2024-12": {
+    "reference": {
+      "title": "U.S. jobs report",
+      "question": "Did the first release report fewer than 200,000 new nonfarm jobs?",
+      "outcomes": [
+        "Below 200,000",
+        "200,000 or more"
+      ],
+      "releasedAt": 1736515800,
+      "eventSource": "BLS jobs release",
+      "eventUrl": "https://www.bls.gov/news.release/archives/empsit_01102025.htm",
+      "marksUrl": "https://data.binance.vision/data/futures/um/daily/markPriceKlines/BTCUSDT/1m/BTCUSDT-1m-2025-01-10.zip",
+      "markDecimals": 8,
+      "result": "256,000 new nonfarm jobs"
+    },
+    "outcome": "hold",
+    "marks": [
+      [
+        -600,
+        9481314205674
+      ],
+      [
+        -540,
+        9485170000000
+      ],
+      [
+        -480,
+        9486689429787
+      ],
+      [
+        -420,
+        9491734292908
+      ],
+      [
+        -360,
+        9487593094326
+      ],
+      [
+        300,
+        9342560000000
+      ],
+      [
+        360,
+        9360578670922
+      ],
+      [
+        420,
+        9322340000000
+      ],
+      [
+        480,
+        9294730000000
+      ],
+      [
+        540,
+        9287310000000
+      ]
+    ]
+  },
+  "bitcoin-etf-launch-2024": {
+    "reference": {
+      "title": "Spot Bitcoin ETF launch",
+      "question": "Did the iShares Bitcoin Trust (IBIT) begin trading on Nasdaq on January 11, 2024?",
+      "outcomes": [
+        "IBIT began trading",
+        "IBIT did not trade"
+      ],
+      "releasedAt": 1704983400,
+      "eventSource": "Nasdaq launch release",
+      "eventUrl": "https://www.nasdaq.com/press-release/blackrocks-ibit-debuts-on-nasdaq-2024-01-11",
+      "marksUrl": "https://data.binance.vision/data/futures/um/daily/markPriceKlines/BTCUSDT/1m/BTCUSDT-1m-2024-01-11.zip",
+      "markDecimals": 8,
+      "result": "IBIT began trading on Nasdaq"
+    },
+    "outcome": "cut",
+    "marks": [
+      [
+        -600,
+        4769528299273
+      ],
+      [
+        -540,
+        4757711923909
+      ],
+      [
+        -480,
+        4761650000000
+      ],
+      [
+        -420,
+        4760460000000
+      ],
+      [
+        -360,
+        4758131628814
+      ],
+      [
+        300,
+        4789784136741
+      ],
+      [
+        360,
+        4798272095952
+      ],
+      [
+        420,
+        4801035298227
+      ],
+      [
+        480,
+        4810749185106
+      ],
+      [
+        540,
+        4810000000000
+      ]
+    ]
+  }
+}
