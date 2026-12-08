@@ -1,0 +1,164 @@
+import { randomUUID, verify, createPublicKey } from "node:crypto";
+import { readFile, writeFile, rename } from "node:fs/promises";
+import { resolve } from "node:path";
+import { Keypair, PublicKey, SystemProgram, SYSVAR_CLOCK_PUBKEY } from "@solana/web3.js";
+import * as p from "./protocol.mjs";
+import { readKey, send } from "./transactions.mjs";
+
+const defaults = {
+  market: "HEm9WA9cVtc2UMwxXGQJEmqVByyAuZZctpMnhH8fgqva",
+  eventProgram: "CUPoiDhuffFBxA4vWyJWvJQKvCRvkdhUGgfk3bM1bcMx",
+  markProgram: "GgrQAQcVPSTqEYdv1fZ5Yr4bwfyZisVUpySieo9HTcbS",
+};
+const SPKI = Buffer.from("302a300506032b6570032100", "hex");
+
+export async function practice(connection, directory, enable) {
+  const path = resolve(directory, "site-rounds.json");
+  let rounds = [];
+  try { rounds = JSON.parse(await readFile(path, "utf8")); }
+  catch (error) { if (error.code !== "ENOENT") throw error; }
+  const payer = enable && await readKey(directory, "payer");
+  const challenges = new Map();
+  const claims = new Set();
+  let busy = false;
+  const save = async () => {
+    await writeFile(`${path}.tmp`, JSON.stringify(rounds, null, 2), { mode: 0o600 });
+    await rename(`${path}.tmp`, path);
+  };
+  const clock = async () =>
+    Number((await connection.getAccountInfo(SYSVAR_CLOCK_PUBKEY)).data.readBigInt64LE(32));
+  const exclusive = async (action) => {
+    if (!payer) throw new Error("The practice issuer is offline");
+    if (busy) throw new Error("A practice transaction is confirming. Try again shortly.");
+    busy = true;
+    try { return await action(); }
+    finally { busy = false; }
+  };
+  const account = async (programId, key, space) => SystemProgram.createAccount({
+    fromPubkey: payer.publicKey, newAccountPubkey: key.publicKey,
+    lamports: await connection.getMinimumBalanceForRentExemption(space), space, programId,
+  });
+  if (payer) setInterval(async () => {
+    if (busy) return;
+    const approximate = Date.now() / 1000;
+    const due = rounds.filter((r) => r.outcome !== "missing" && !r.sourceTx
+      && approximate >= r.announcement - 10 && approximate <= r.eventDeadline + 30);
+    if (!due.length) return;
+    try {
+      await exclusive(async () => {
+        const now = await clock();
+        for (const round of due) {
+          if (now < round.announcement || now > round.eventDeadline) continue;
+          const { eventProgram, event } = round.accounts;
+          const eventId = new PublicKey(event);
+          const info = await connection.getAccountInfo(eventId);
+          const present = info?.data[48];
+          if (present) {
+            round.sourceTx = "finalized";
+          } else {
+            round.sourceTx = await send(connection, payer, [
+              p.finalize(new PublicKey(eventProgram), payer.publicKey, eventId, round.outcome),
+            ]);
+          }
+          await save();
+        }
+      });
+    } catch (error) {
+      console.error("Practice publisher will retry:", error.message.split("\n")[0]);
+    }
+  }, 5_000).unref();
+
+  return {
+    enabled: Boolean(payer),
+    rounds: () => rounds,
+    generate: ({ outcome, move }) => exclusive(async () => {
+      if (!["cut", "hold", "void", "missing"].includes(outcome) || !["up", "down", "flat"].includes(move)) {
+        throw new Error("Choose an event outcome and BTC tape");
+      }
+      const now = await clock();
+      if (rounds.some((r) => now < r.announcement)) throw new Error("A practice round is already accepting orders");
+      if (await connection.getBalance(payer.publicKey) < 20_000_000) {
+        throw new Error("The practice operator’s round budget is exhausted");
+      }
+      const lead = Number(process.env.EVENT_SITE_LEAD_SECONDS ?? 180);
+      if (!Number.isSafeInteger(lead) || lead < 60 || lead > 3600) throw new Error("Invalid practice entry duration");
+      const event = Keypair.generate();
+      const history = Keypair.generate();
+      const mint = Keypair.generate();
+      const a = Object.fromEntries(Object.entries(defaults).map(([name, value]) => [name, new PublicKey(value)]));
+      Object.assign(a, { event: event.publicKey, history: history.publicKey, mint: mint.publicKey });
+      a.series = p.pda(a.market, "series", a.event.toBuffer(), a.history.toBuffer());
+      a.vault = p.tokenAccount(a.mint, a.series);
+      await send(connection, payer, [
+        await account(p.TOKEN_PROGRAM_ID, mint, p.MINT_SIZE),
+        p.testMint(a.mint, payer.publicKey),
+        p.createTokenAccount(payer.publicKey, a.vault, a.series, a.mint),
+      ], [mint]);
+      const announcement = await clock() + lead;
+      const eventDeadline = announcement + (outcome === "missing" ? 20 : 300);
+      const markDeadline = announcement + 555;
+      const prices = { up: 102_000, down: 98_000, flat: 100_000 };
+      const marks = [-600, ...p.offsets].map((offset) => ({
+        timestamp: announcement + offset, price: offset < 0 ? 100_000 : prices[move],
+      }));
+      const setupTx = await send(connection, payer, [
+        await account(a.eventProgram, event, 57),
+        p.initEvent(a.eventProgram, payer.publicKey, a.event, announcement),
+        await account(a.markProgram, history, 20 + marks.length * 16),
+        p.initHistory(a.markProgram, payer.publicKey, a.history, announcement, marks),
+        p.initialize(a, payer.publicKey, announcement, eventDeadline, markDeadline),
+      ], [event, history]);
+      const round = {
+        id: a.series.toBase58(), outcome, move, announcement, eventDeadline, markDeadline,
+        accounts: Object.fromEntries(Object.entries(a).map(([name, value]) => [name, value.toBase58()])),
+        setupTx, funded: {},
+      };
+      rounds.unshift(round);
+      await save();
+      return round.id;
+    }),
+    challenge(round, owner) {
+      if (!payer || !round.funded) throw new Error("This market has no practice funding");
+      if (Object.hasOwn(round.funded, owner)) throw new Error("This wallet already claimed for this round");
+      if (challenges.size >= 64) {
+        for (const [key, entry] of challenges) if (entry.expires < Date.now()) challenges.delete(key);
+        if (challenges.size >= 64) throw new Error("Practice funding is busy");
+      }
+      const nonce = randomUUID();
+      const message = `Countertape Devnet practice funding\nWallet ${owner}\nMarket ${round.id}\nChallenge ${nonce}\nExpires in 120 seconds. This is a message, with no transaction or token approval.`;
+      challenges.set(nonce, { owner, id: round.id, message, expires: Date.now() + 120_000 });
+      return { nonce, message };
+    },
+    fund: (round, owner, { nonce, signature }) => exclusive(async () => {
+      const entry = challenges.get(nonce);
+      if (!entry || entry.owner !== owner || entry.id !== round.id || entry.expires < Date.now()) {
+        throw new Error("Funding challenge expired. Request a new one.");
+      }
+      challenges.delete(nonce);
+      const key = new PublicKey(owner);
+      const publicKey = createPublicKey({ key: Buffer.concat([SPKI, key.toBuffer()]), format: "der", type: "spki" });
+      const signed = Buffer.from(signature ?? "", "base64");
+      if (signed.length !== 64 || !verify(null, Buffer.from(entry.message), publicKey, signed)) {
+        throw new Error("The wallet did not sign this funding request");
+      }
+      if (Object.hasOwn(round.funded, owner) || claims.has(`${round.id}/${owner}`)
+        || Object.keys(round.funded).length >= 4 || await clock() >= round.announcement) {
+        throw new Error("This wallet cannot claim more test collateral for this round");
+      }
+      const mint = new PublicKey(round.accounts.mint);
+      const ata = p.tokenAccount(mint, key);
+      const claimId = `${round.id}/${owner}`;
+      claims.add(claimId);
+      try {
+        const tx = await send(connection, payer, [
+          SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: key, lamports: 3_000_000 }),
+          p.createTokenAccount(payer.publicKey, ata, key, mint),
+          p.mintTestTokens(mint, ata, payer.publicKey, 75n * p.MICRO_USDC),
+        ]);
+        round.funded[owner] = tx;
+        await save();
+        return tx;
+      } finally { claims.delete(claimId); }
+    }),
+  };
+}
