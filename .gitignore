@@ -1,0 +1,17 @@
+/.context
+/.project
+/.tokensave/
+/.playwright-mcp/
+
+.DS_Store
+/target/
+/.anchor/
+/test-ledger/
+node_modules/
+.env
+.env.*
+!.env.example
+*-keypair.json
+id.json
+*.pem
+*.key

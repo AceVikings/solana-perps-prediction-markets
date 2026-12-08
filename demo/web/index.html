@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Event Sensitivity · Trade replay</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/view.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <a class="brand" href="/">Event Sensitivity</a>
+    <span id="cluster" class="cluster">Connecting to Solana</span>
+  </header>
+
+  <main>
+    <section class="intro">
+      <div>
+        <p class="eyebrow">FOMC decision × BTC perpetual</p>
+        <h1>The same tape.<br>Two payouts.</h1>
+        <p class="lede">Two traders put USDC at risk on how Bitcoin reacts to the Fed. Keep the price tape fixed and switch the Fed result.</p>
+      </div>
+      <nav class="scenarios" aria-label="Choose a Fed replay">
+        <button type="button" data-outcome="cut" aria-pressed="false">Fed cuts</button>
+        <button type="button" data-outcome="hold" aria-pressed="true">Fed holds</button>
+        <button type="button" data-outcome="missing" aria-pressed="false">Missing proof</button>
+        <button type="button" data-outcome="void" aria-pressed="false">Source void</button>
+      </nav>
+    </section>
+
+    <div class="workspace">
+      <section class="tape panel" aria-labelledby="tape-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Market inputs</p>
+            <h2 id="tape-title">BTC perp reaction</h2>
+          </div>
+          <span id="move" class="move">—</span>
+        </div>
+        <div class="plot">
+          <canvas id="tape" role="img" aria-label="BTC perp price from its Devnet test feed"></canvas>
+          <p id="tape-empty">Waiting for a test feed.</p>
+        </div>
+        <div class="axis"><span>Pre-window</span><span>Fed decision</span><span>Post-window</span></div>
+        <div class="source-note"><span class="dot"></span> Test feeds publish on-chain. Matching and settlement use an SPL test mint.</div>
+      </section>
+
+      <section class="position panel" aria-labelledby="position-title">
+        <div class="panel-head">
+          <div>
+            <p class="eyebrow">Trade walkthrough</p>
+            <h2 id="position-title">Two traders, one escrow</h2>
+          </div>
+          <button id="refresh" class="refresh" type="button">Refresh</button>
+        </div>
+        <nav class="steps" aria-label="Trade step">
+          <button type="button" data-step="reserve" aria-pressed="false">Reserve</button>
+          <button type="button" data-step="match" aria-pressed="false">Match</button>
+          <button type="button" data-step="settle" aria-pressed="true">Settle</button>
+        </nav>
+        <div class="position-detail" aria-live="polite" aria-atomic="true">
+          <p id="stage-label" class="stage-label">Settlement</p>
+          <div class="wallets">
+            <div class="wallet first">
+              <p>Cut up / No Cut down</p>
+              <output id="first">—</output>
+              <span id="first-detail"></span>
+            </div>
+            <div class="wallet second">
+              <p>Cut down / No Cut up</p>
+              <output id="second">—</output>
+              <span id="second-detail"></span>
+            </div>
+          </div>
+          <p id="explanation">Reading the fill account.</p>
+        </div>
+        <p id="status" role="status"></p>
+      </section>
+    </div>
+
+    <section id="trade" class="panel receipt" hidden aria-labelledby="trade-title">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">Two local test signers</p>
+          <h2 id="trade-title">Submit a test order</h2>
+        </div>
+        <span id="expiry"></span>
+      </div>
+      <form id="place-order" class="trade-form">
+        <label>Trader
+          <select name="trader">
+            <option value="first">Trader A</option>
+            <option value="second">Trader B</option>
+          </select>
+        </label>
+        <label>Reaction view
+          <select name="side">
+            <option value="0">Cut up / No Cut down</option>
+            <option value="1">Cut down / No Cut up</option>
+          </select>
+        </label>
+        <label>Loss limit · test USDC
+          <input name="limit" type="number" min="0" max="60" step="0.000001" value="34" required>
+        </label>
+        <label>Whole units
+          <input name="units" type="number" min="1" max="999999999" step="1" value="1" required>
+        </label>
+        <button type="submit">Sign order</button>
+      </form>
+      <div id="open-orders"></div>
+      <p id="match-quote" class="match-quote" aria-live="polite"></p>
+      <div class="live-actions">
+        <button type="button" id="cross-live">Cross eligible orders</button>
+        <button type="button" id="finalize-live">Publish test event</button>
+        <button type="button" id="settle-live">Settle shown fill</button>
+      </div>
+      <p id="trade-status" role="status"></p>
+    </section>
+
+    <section class="receipt panel" aria-labelledby="receipt-title">
+      <div class="panel-head">
+        <div>
+          <p class="eyebrow">Verification</p>
+          <h2 id="receipt-title">On-chain receipt</h2>
+        </div>
+        <span id="event-result">—</span>
+      </div>
+      <div id="evidence" class="evidence"></div>
+      <details id="marks-detail" hidden>
+        <summary>View eight selected mark observations</summary>
+        <ol id="observations"></ol>
+      </details>
+    </section>
+  </main>
+</body>
+</html>

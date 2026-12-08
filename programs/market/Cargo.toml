@@ -1,0 +1,17 @@
+[package]
+name = "event-sensitivity-market"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[dependencies]
+borsh.workspace = true
+solana-program.workspace = true
+event-sensitivity-core = { path = "../.." }
+event-sensitivity-source-state = { path = "../source-state" }

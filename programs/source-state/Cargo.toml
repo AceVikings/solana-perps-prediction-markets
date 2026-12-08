@@ -1,0 +1,9 @@
+[package]
+name = "event-sensitivity-source-state"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+borsh.workspace = true
+solana-program.workspace = true
