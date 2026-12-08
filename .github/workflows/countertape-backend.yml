@@ -104,9 +104,11 @@ jobs:
           set -euo pipefail
           : "${AWS_ROLE_ARN:?Set COUNTERTAPE_AWS_ROLE_ARN}"
           : "${ECR_REPOSITORY:?Set COUNTERTAPE_ECR_REPOSITORY}"
+          printf '::add-mask::%s\n' "$AWS_ROLE_ARN" "$ECR_REPOSITORY"
           if [[ "$PUBLISH_ONLY" != true ]]; then
             : "${ECS_CLUSTER:?Set COUNTERTAPE_ECS_CLUSTER}"
             : "${ECS_SERVICE_ARN:?Set COUNTERTAPE_ECS_SERVICE_ARN}"
+            printf '::add-mask::%s\n' "$ECS_CLUSTER" "$ECS_SERVICE_ARN"
           fi
       - uses: aws-actions/configure-aws-credentials@61815dcd50bd041e203e49132bacad1fd04d2708 # v5
         with:
@@ -114,6 +116,7 @@ jobs:
           role-to-assume: ${{ env.AWS_ROLE_ARN }}
           role-session-name: countertape-backend-${{ github.run_id }}
           role-duration-seconds: 3600
+          mask-aws-account-id: true
       - name: Publish backend image and deploy when requested
         run: |
           set -euo pipefail
@@ -123,6 +126,7 @@ jobs:
           repository_uri=$(aws ecr describe-repositories --repository-names "$ECR_REPOSITORY" \
             --query 'repositories[0].repositoryUri' --output text)
           registry=${repository_uri%%/*}
+          printf '::add-mask::%s\n' "$repository_uri" "$registry"
           image_tag="$GITHUB_SHA"
           if ! image_digest=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
             --image-ids "imageTag=$image_tag" --query 'imageDetails[0].imageDigest' --output text \
@@ -139,33 +143,35 @@ jobs:
           fi
           [[ "$image_digest" =~ ^sha256:[a-f0-9]{64}$ ]]
           image="$repository_uri@$image_digest"
-          printf 'Backend image %s\n' "$image" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Backend commit %s and image digest %s\n' "$GITHUB_SHA" "$image_digest" >> "$GITHUB_STEP_SUMMARY"
           if [[ "$PUBLISH_ONLY" == true ]]; then
             exit 0
           fi
 
           aws ecs describe-express-gateway-service --service-arn "$ECS_SERVICE_ARN" > "$work_dir/service.json"
           jq -e '.service | select(.status.statusCode == "ACTIVE") | .activeConfigurations
-            | select(length == 1) | .[0] | select((.cpuArchitecture // "X86_64") == "X86_64")' \
+            | max_by(.createdAt) | select((.cpuArchitecture // "X86_64") == "X86_64")' \
             "$work_dir/service.json" > "$work_dir/current.json"
           endpoint=$(jq -er '.ingressPaths[] | select(.accessType == "PUBLIC") | .endpoint | select(startswith("https://"))' "$work_dir/current.json")
-          target_task=$(jq -er '.taskDefinitionArn' "$work_dir/current.json")
+          printf '::add-mask::%s\n' "$endpoint" "${endpoint#https://}"
           if [[ "$(jq -er '.primaryContainer.image' "$work_dir/current.json")" != "$image" ]]; then
             jq -e --arg image "$image" '.primaryContainer | .image = $image' \
               "$work_dir/current.json" > "$work_dir/container.json"
-            target_task=$(aws ecs update-express-gateway-service --service-arn "$ECS_SERVICE_ARN" \
-              --primary-container "file://$work_dir/container.json" \
-              | jq -er '.service.targetConfiguration.taskDefinitionArn')
+            aws ecs update-express-gateway-service --service-arn "$ECS_SERVICE_ARN" \
+              --primary-container "file://$work_dir/container.json" > /dev/null
           fi
 
           for _ in {1..80}; do
-            if aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_ARN" \
+            if target_task=$(aws ecs describe-express-gateway-service --service-arn "$ECS_SERVICE_ARN" \
+                | jq -er --arg image "$image" '.service.activeConfigurations[]
+                  | select(.primaryContainer.image == $image) | .taskDefinitionArn') \
+                && aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE_ARN" \
                 | jq -e --arg task "$target_task" '.services[0] | .desiredCount > 0 and
                   .runningCount == .desiredCount and (.deployments | length == 1) and
                   .deployments[0].taskDefinition == $task' >/dev/null \
                 && curl --fail --silent --max-time 8 "$endpoint/healthz" \
                   | jq -e '.status == "ok" and .cluster == "devnet"' >/dev/null; then
-              printf 'Verified Devnet health at %s/healthz\n' "$endpoint" >> "$GITHUB_STEP_SUMMARY"
+              printf 'Verified Devnet backend health.\n' >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
             sleep 10
