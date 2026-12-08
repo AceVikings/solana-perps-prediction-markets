@@ -5,6 +5,7 @@ import { Explorer, OrderBook, Positions, ProofCards, Tape, Ticket, formatTime, m
 import { base64, decode64, useWallet } from './wallet';
 
 type Notice = { text: string; error?: boolean; signature?: string };
+const name = 'Reaction Desk';
 const addressLabel = (address: string) => `${address.slice(0, 4)}…${address.slice(-4)}`;
 
 export default function App() {
@@ -64,7 +65,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = detail ? 'Market · Countertape' : directory ? 'Markets · Countertape' : 'Countertape';
+    document.title = detail ? `Market · ${name}` : directory ? `Markets · ${name}` : name;
     const frame = window.requestAnimationFrame(() => {
       if (location.hash && location.hash !== '#markets') {
         const anchor = document.getElementById(settlements ? 'settlements' : location.hash.slice(1));
@@ -198,9 +199,9 @@ export default function App() {
   const displayed = readError && !busy ? { text: readError, error: true, signature: notice?.signature } : notice;
   return <>
     <header className="topbar" onClick={follow}><div className="header wrap">
-      <a className="wordmark" href="/" aria-label="Countertape">Countertape<span className="mark" aria-hidden="true" /></a>
-      <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail && !settlements ? 'page' : undefined}>Markets</a>
-        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a><a href="/markets#settlements" aria-current={settlements ? 'location' : undefined}>Settlements</a></nav>
+      <a className="wordmark" href="/">{name}<span className="mark" aria-hidden="true" /></a>
+      <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail ? 'page' : undefined}>Markets</a>
+        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>
         <button id="wallet" type="button" onClick={openWallet} disabled={busy}>{wallet ? `${wallet.name} · ${addressLabel(wallet.address)}` : 'Connect wallet'}</button></div>
     </div></header>
