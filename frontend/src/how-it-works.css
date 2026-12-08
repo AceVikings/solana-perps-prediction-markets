@@ -70,12 +70,13 @@
 .how-payout-head .mono { color: var(--payout-text); }
 .how-event { display: grid; gap: 6px; font-size: 14px; font-weight: 650; }
 .how-event select {
+  all: revert;
+  box-sizing: border-box;
   width: 100%;
-  border-color: var(--payout-line);
-  background: var(--payout-surface);
-  color: var(--surface);
+  min-height: 44px;
   color-scheme: dark;
 }
+.how-event select:focus-visible { outline: revert; outline-offset: revert; }
 
 .how-move, .how-net { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .how-move { margin-block: 20px; padding: 12px 0; border-block: 1px solid var(--payout-line); }
@@ -100,7 +101,7 @@
 .how-options input { flex: 0 0 15px; width: 15px; min-height: 0; margin: 0; accent-color: var(--accent); }
 .how-options label:hover { border-color: var(--payout-you); }
 .how-options label:has(:checked) { border-color: var(--payout-you); background: var(--payout-you); color: var(--payout-surface); }
-.how-payout :is(select, a):focus-visible, .how-options label:has(:focus-visible) { outline: 3px solid var(--payout-you); outline-offset: 3px; }
+.how-payout a:focus-visible, .how-options label:has(:focus-visible) { outline: 3px solid var(--payout-you); outline-offset: 3px; }
 .how-options input:focus-visible { outline: none; }
 .how-view { margin-top: 12px; color: var(--payout-text); font-size: 13px; }
 
