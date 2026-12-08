@@ -18,9 +18,23 @@ export async function practice(connection, directory, enable, { storage, issuer 
   try { rounds = storage ? await storage.read() : JSON.parse(await readFile(path, "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const payer = enable && (issuer ?? await readKey(directory, "payer"));
+  const payerAddress = payer ? payer.publicKey.toBase58() : null;
+  const canPublish = (round) => Boolean(payerAddress && round.funded
+    && (round.issuer === payerAddress || (!storage && !round.issuer)));
   const challenges = new Map();
   const claims = new Set();
   let busy = false;
+  let revision = 0;
+  let lastRead = 0;
+  const refresh = async () => {
+    if (!storage || busy || Date.now() - lastRead < 1000) return;
+    const reading = revision;
+    const persisted = await storage.read({ trackVersion: false });
+    if (!busy && reading === revision) {
+      rounds = persisted;
+      lastRead = Date.now();
+    }
+  };
   const save = async () => {
     if (storage) {
       await storage.write(rounds);
@@ -35,8 +49,19 @@ export async function practice(connection, directory, enable, { storage, issuer 
     if (!payer) throw new Error("The practice issuer is offline");
     if (busy) throw new Error("A practice transaction is confirming. Try again shortly.");
     busy = true;
-    try { return await action(); }
-    finally { busy = false; }
+    revision++;
+    let release;
+    try {
+      if (storage) {
+        release = await storage.acquire();
+        if (!release) throw new Error("Another practice transaction is confirming. Try again shortly.");
+        rounds = await storage.read();
+      }
+      return await action();
+    } finally {
+      if (release) await release().catch(() => console.error("Could not release the hosted issuer lease"));
+      busy = false;
+    }
   };
   const account = async (programId, key, space) => SystemProgram.createAccount({
     fromPubkey: payer.publicKey, newAccountPubkey: key.publicKey,
@@ -45,13 +70,14 @@ export async function practice(connection, directory, enable, { storage, issuer 
   if (payer) setInterval(async () => {
     if (busy) return;
     const approximate = Date.now() / 1000;
-    const due = rounds.filter((r) => r.outcome !== "missing" && !r.sourceTx
-      && approximate >= r.announcement - 10 && approximate <= r.eventDeadline + 30);
-    if (!due.length) return;
+    const isDue = (round) => canPublish(round) && round.outcome !== "missing" && !round.sourceTx
+      && approximate >= round.announcement - 10 && approximate <= round.eventDeadline + 30;
     try {
+      await refresh();
+      if (!rounds.some(isDue)) return;
       await exclusive(async () => {
         const now = await clock();
-        for (const round of due) {
+        for (const round of rounds.filter(isDue)) {
           if (now < round.announcement || now > round.eventDeadline) continue;
           const { eventProgram, event } = round.accounts;
           const eventId = new PublicKey(event);
@@ -74,17 +100,23 @@ export async function practice(connection, directory, enable, { storage, issuer 
 
   return {
     enabled: Boolean(payer),
+    payerAddress,
+    canPublish,
+    refresh,
     rounds: () => rounds,
-    generate: ({ outcome, move }) => exclusive(async () => {
+    generate: ({ outcome, move, leadSeconds }) => exclusive(async () => {
       if (!["cut", "hold", "void", "missing"].includes(outcome) || !["up", "down", "flat"].includes(move)) {
         throw new Error("Choose an event outcome and BTC tape");
       }
       const now = await clock();
-      if (rounds.some((r) => now < r.announcement)) throw new Error("A practice round is already accepting orders");
+      if (rounds.some((round) => canPublish(round) && now < round.announcement
+        && round.outcome === outcome && round.move === move)) {
+        throw new Error("This practice scenario is already accepting orders");
+      }
       if (await connection.getBalance(payer.publicKey) < 20_000_000) {
         throw new Error("The practice operator’s round budget is exhausted");
       }
-      const lead = Number(process.env.EVENT_SITE_LEAD_SECONDS ?? 180);
+      const lead = Number(leadSeconds ?? process.env.EVENT_SITE_LEAD_SECONDS ?? 180);
       if (!Number.isSafeInteger(lead) || lead < 60 || lead > 3600) throw new Error("Invalid practice entry duration");
       const event = Keypair.generate();
       const history = Keypair.generate();
@@ -115,14 +147,14 @@ export async function practice(connection, directory, enable, { storage, issuer 
       const round = {
         id: a.series.toBase58(), outcome, move, announcement, eventDeadline, markDeadline,
         accounts: Object.fromEntries(Object.entries(a).map(([name, value]) => [name, value.toBase58()])),
-        setupTx, funded: {},
+        setupTx, funded: {}, issuer: payerAddress,
       };
       rounds.unshift(round);
       await save();
       return round.id;
     }),
     challenge(round, owner) {
-      if (!payer || !round.funded) throw new Error("This market has no practice funding");
+      if (!canPublish(round) || !round.funded) throw new Error("This market has no practice funding");
       if (Object.hasOwn(round.funded, owner)) throw new Error("This wallet already claimed for this round");
       if (challenges.size >= 64) {
         for (const [key, entry] of challenges) if (entry.expires < Date.now()) challenges.delete(key);
@@ -133,7 +165,9 @@ export async function practice(connection, directory, enable, { storage, issuer 
       challenges.set(nonce, { owner, id: round.id, message, expires: Date.now() + 120_000 });
       return { nonce, message };
     },
-    fund: (round, owner, { nonce, signature }) => exclusive(async () => {
+    fund: (requested, owner, { nonce, signature }) => exclusive(async () => {
+      const round = rounds.find(({ id }) => id === requested.id);
+      if (!round || !canPublish(round) || !round.funded) throw new Error("This market has no practice funding");
       const entry = challenges.get(nonce);
       if (!entry || entry.owner !== owner || entry.id !== round.id || entry.expires < Date.now()) {
         throw new Error("Funding challenge expired. Request a new one.");

@@ -27,9 +27,17 @@ const storage = bucket && stateStore(bucket, process.env.COUNTERTAPE_STATE_KEY ?
 const connection = await connect("devnet");
 const directory = process.env.EVENT_DEMO_DIR ? resolve(process.env.EVENT_DEMO_DIR)
   : fileURLToPath(new URL("../.context/devnet/", import.meta.url));
+function issuerKey(value) {
+  try {
+    if (/^[a-f0-9]{64}$/.test(value)) return Keypair.fromSeed(Buffer.from(value, "hex"));
+    return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(value)));
+  } catch {
+    throw new Error("Invalid hosted practice issuer configuration");
+  }
+}
 const issuer = await practice(connection, directory, enabled, {
   storage,
-  issuer: enabled && secret ? Keypair.fromSecretKey(Uint8Array.from(JSON.parse(secret))) : undefined,
+  issuer: enabled && secret ? issuerKey(secret) : undefined,
 });
 const archived = Object.entries(JSON.parse(await readFile(new URL("../demo/devnet-replays.json", import.meta.url), "utf8")))
   .map(([id, item]) => ({ ...item, id }));
@@ -214,9 +222,10 @@ createServer(async (request, response) => {
   }
   if (origin && !allowed) return respond(response, { error: "Origin rejected" }, 403);
   if (request.method === "GET" && url.pathname === "/healthz") {
-    return respond(response, { status: "ok", cluster: "devnet" });
+    return respond(response, { status: "ok", cluster: "devnet", testIssuer: issuer.payerAddress });
   }
   try {
+    await issuer.refresh();
     if (request.method === "POST") {
       if (!allowed || request.headers["content-type"]?.split(";", 1)[0] !== "application/json") return respond(response, { error: "Origin rejected" }, 403);
       const body = await bodyOf(request);
@@ -247,7 +256,7 @@ createServer(async (request, response) => {
       const owner = pubkey ? new PublicKey(pubkey) : null;
       const before = url.searchParams.get("before");
       const view = await marketSnapshot(connection, config, owner, before == null ? null : little(before));
-      return respond(response, { ...view, archived: !config.funded,
+      return respond(response, { ...view, archived: !config.funded, testFunding: issuer.canPublish(config),
         claimed: owner && Boolean(config.funded?.[owner.toBase58()]), signatures: config.signatures });
     }
     if (url.pathname === "/api/settlement") {
