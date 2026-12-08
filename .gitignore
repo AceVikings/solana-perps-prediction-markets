@@ -2,6 +2,10 @@
 /.project
 /.tokensave/
 /.playwright-mcp/
+/.aws/
+/.agents/
+/.codex/
+/.superstack/
 
 .DS_Store
 /target/
@@ -15,3 +19,8 @@ node_modules/
 id.json
 *.pem
 *.key
+*.p12
+*.pfx
+.netrc
+*.tfstate
+*.tfstate.*
