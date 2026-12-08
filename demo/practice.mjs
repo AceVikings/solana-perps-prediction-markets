@@ -12,16 +12,20 @@ const defaults = {
 };
 const SPKI = Buffer.from("302a300506032b6570032100", "hex");
 
-export async function practice(connection, directory, enable) {
+export async function practice(connection, directory, enable, { storage, issuer } = {}) {
   const path = resolve(directory, "site-rounds.json");
   let rounds = [];
-  try { rounds = JSON.parse(await readFile(path, "utf8")); }
+  try { rounds = storage ? await storage.read() : JSON.parse(await readFile(path, "utf8")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
-  const payer = enable && await readKey(directory, "payer");
+  const payer = enable && (issuer ?? await readKey(directory, "payer"));
   const challenges = new Map();
   const claims = new Set();
   let busy = false;
   const save = async () => {
+    if (storage) {
+      await storage.write(rounds);
+      return;
+    }
     await writeFile(`${path}.tmp`, JSON.stringify(rounds, null, 2), { mode: 0o600 });
     await rename(`${path}.tmp`, path);
   };
@@ -150,6 +154,17 @@ export async function practice(connection, directory, enable) {
       const claimId = `${round.id}/${owner}`;
       claims.add(claimId);
       try {
+        if (storage) {
+          // Reserve a hosted claim before sending tokens so a restart cannot
+          // grant the same test funding twice after an ambiguous RPC response.
+          round.funded[owner] = "pending";
+          try {
+            await save();
+          } catch (error) {
+            delete round.funded[owner];
+            throw error;
+          }
+        }
         const tx = await send(connection, payer, [
           SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: key, lamports: 3_000_000 }),
           p.createTokenAccount(payer.publicKey, ata, key, mint),
