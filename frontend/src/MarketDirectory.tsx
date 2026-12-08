@@ -33,13 +33,13 @@ function Comparison({ cut, hold }: { cut?: Snapshot; hold?: Snapshot }) {
 
   return <aside className="reaction-feature" aria-labelledby="comparison-title">
     <div className="reaction-lead">
-      <p className="mono eyebrow">Devnet settlement comparison</p>
+      <p className="mono eyebrow">Settlement comparison</p>
       <h2 id="comparison-title">Same BTC move.<br />Different payouts.</h2>
       <strong className="reaction-number">{ready ? firstMove : '—'}</strong>
-      <p>BTC perpetual move in both replays</p>
+      <p>BTC perpetual move in both markets</p>
     </div>
     {ready ? <div className="reaction-results">
-      <div className="reaction-legend mono"><span><i /> Side A</span><span><i /> Side B</span><span>Test USDC credits</span></div>
+      <div className="reaction-legend mono"><span><i /> Side A</span><span><i /> Side B</span><span>USDC credits</span></div>
       {[{ id: 'cut', label: 'Fed cuts', fill: cutFill }, { id: 'hold', label: 'Fed holds', fill: holdFill }].map(({ id, label, fill }) => {
         const firstCredit = BigInt(fill.credits[0]);
         const total = firstCredit + BigInt(fill.credits[1]);
@@ -49,7 +49,7 @@ function Comparison({ cut, hold }: { cut?: Snapshot; hold?: Snapshot }) {
           <span className="reaction-values mono"><span>{formatAmount(fill.credits[0])} to A</span><span>{formatAmount(fill.credits[1])} to B</span></span>
         </a>;
       })}
-    </div> : <p className="reaction-loading" role="status">{cut && hold ? 'Comparison data is unavailable. Open either replay to retry.' : 'Checking the two settlement receipts…'}</p>}
+    </div> : <p className="reaction-loading" role="status">{cut && hold ? 'Comparison data is unavailable. Open either market to retry.' : 'Checking the two settlement receipts…'}</p>}
   </aside>;
 }
 
@@ -67,8 +67,8 @@ function ArchiveCard({ item, snapshot }: { item: MarketListing; snapshot?: Snaps
     <h3>{title}</h3>
     <p className="archive-move" data-trend={movement?.startsWith('+') ? 'up' : movement?.startsWith('-') ? 'down' : 'neutral'}>{movement ?? '—'}</p>
     <p className="mono archive-subtitle">BTC perpetual move</p>
-    {fill ? <><Credits fill={fill} /><p className="mono archive-source">Test USDC · on-chain receipt</p></>
-      : <p className="archive-placeholder">{snapshot === 'unavailable' ? 'Open the replay to try again.' : 'Reading the devnet fill…'}</p>}
+    {fill ? <><Credits fill={fill} /><p className="mono archive-source">USDC · On-chain receipt</p></>
+      : <p className="archive-placeholder">{snapshot === 'unavailable' ? 'Open the market to try again.' : 'Reading the devnet fill…'}</p>}
   </a>;
 }
 
@@ -128,25 +128,25 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
     <section className="directory-intro wrap" aria-labelledby="directory-title">
       <div><p className="mono eyebrow">Solana Devnet</p><h1 id="directory-title">Markets<span>.</span></h1>
         <p>Pick how BTC might react to a Fed decision. Each side flips direction depending on whether the Fed cuts or holds.</p></div>
-      <div className="directory-links"><a href="#practice-markets">Practice markets <span aria-hidden="true">↓</span></a>
-        <a href="#replay">Settled replays <span aria-hidden="true">↓</span></a></div>
+      <div className="directory-links"><a href="#order-books">Order books <span aria-hidden="true">↓</span></a>
+        <a href="#settlements">Past settlements <span aria-hidden="true">↓</span></a></div>
     </section>
     <div className="wrap"><Comparison cut={snapshots.cut} hold={snapshots.hold} /></div>
     <div className="directory-body wrap">
-      <section id="practice-markets" aria-labelledby="practice-list-title">
-        <div className="directory-heading"><div><h2 id="practice-list-title">Practice markets</h2>
-          <p>Trade with test USDC before the entry cutoff.</p></div>
+      <section id="order-books" aria-labelledby="order-books-title">
+        <div className="directory-heading"><div><h2 id="order-books-title">Order books</h2>
+          <p>Review the order book and enter before the cutoff.</p></div>
           <button className="quiet" type="button" onClick={refresh} disabled={checking}>Refresh data</button></div>
         <div className="practice-list">
           {error ? <p className="directory-empty" role="status">{error}</p> : rounds.length
             ? rounds.map((item) => <PracticeCard key={item.id} item={item} snapshot={snapshots[item.id]} />)
-            : <p className="directory-empty" role="status">{listings?.readOnly ? 'Practice trading is offline. The settled replays below are available to explore.'
-              : listings ? 'No practice rounds are listed.' : 'Loading Devnet markets…'} {listings?.operator && <a href="/markets#market-detail">Open a practice round {actionArrow}</a>}</p>}
+            : <p className="directory-empty" role="status">{listings?.readOnly ? 'Order entry is temporarily unavailable. Past settlements are available below.'
+              : listings ? 'No markets are listed.' : 'Loading Devnet markets…'} {listings?.operator && <a href="/markets#market-detail">Open a market {actionArrow}</a>}</p>}
         </div>
       </section>
-      <section id="replay" aria-labelledby="replay-title">
-        <div className="directory-heading"><div><h2 id="replay-title">Settled replays</h2>
-          <p>Inspect Devnet test scenarios, their BTC marks, and the payouts recorded on-chain.</p></div></div>
+      <section id="settlements" aria-labelledby="settlements-title">
+        <div className="directory-heading"><div><h2 id="settlements-title">Past settlements</h2>
+          <p>See how each market resolved, what BTC did, and who received the payout.</p></div></div>
         <div className="archive-grid">{archive.map((item) => <ArchiveCard key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
       </section>
       <section className="directory-guide" aria-labelledby="guide-title">
@@ -154,7 +154,7 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
         <ol>
           <li><strong>Pick a side</strong><p>Side A is BTC up after a cut or down after no cut. Side B takes the opposite view.</p></li>
           <li><strong>Read the move</strong><p>Four BTC perp marks before and four after the announcement give the percentage move. The payout calculation caps it at ±3%.</p></li>
-          <li><strong>Check the credit</strong><p>Each side’s starting payout is 30 test USDC per unit. The move shifts it between sides. A void event or missing proof returns their original deposits.</p></li>
+          <li><strong>Check the credit</strong><p>Each side’s starting payout is 30 USDC per unit. The move shifts it between sides. A void event or missing proof returns their original deposits.</p></li>
         </ol>
       </section>
     </div>

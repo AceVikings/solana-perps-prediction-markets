@@ -6,7 +6,7 @@ async function readArchive<T>(path: string): Promise<T> {
   if (path === '/markets') return await archive.archiveListings() as T;
   const id = new URLSearchParams(path.slice('/market?'.length)).get('id');
   if (id) return await archive.archiveMarket(id) as T;
-  throw new Error('Select a market to view its replay.');
+  throw new Error('Select a market to view its settlement.');
 }
 
 export async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {

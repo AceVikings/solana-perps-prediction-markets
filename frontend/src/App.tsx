@@ -26,7 +26,8 @@ export default function App() {
   const practice = useRef<HTMLDetailsElement>(null);
   const wanted = location.searchParams.get('market');
   const detail = Boolean(wanted || ['#market-detail', '#positions'].includes(location.hash));
-  const directory = ['/markets', '/markets/'].includes(location.pathname) || ['#markets', '#replay'].includes(location.hash);
+  const settlements = ['#settlements', '#replay'].includes(location.hash);
+  const directory = ['/markets', '/markets/'].includes(location.pathname) || location.hash === '#markets' || settlements;
   const selected = detail && listings
     ? wanted ?? listings.markets.find((item) => !item.archived)?.id ?? listings.markets[0]?.id ?? ''
     : '';
@@ -66,13 +67,13 @@ export default function App() {
     document.title = detail ? 'Market · Countertape' : directory ? 'Markets · Countertape' : 'Countertape';
     const frame = window.requestAnimationFrame(() => {
       if (location.hash && location.hash !== '#markets') {
-        const anchor = document.getElementById(location.hash.slice(1));
+        const anchor = document.getElementById(settlements ? 'settlements' : location.hash.slice(1));
         if (anchor) { anchor.scrollIntoView(); return; }
       }
       window.scrollTo(0, 0);
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [location, detail, directory]);
+  }, [location, detail, directory, settlements]);
 
   const loadMarkets = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -162,19 +163,19 @@ export default function App() {
       if (connector.current.current?.address !== owner.address) throw new Error('Wallet changed before requesting funds.');
       const result = await api<{ signature: string }>('/fund', { ...request, nonce: challenge.nonce, signature: base64(signature) });
       await refresh();
-      setNotice({ text: 'Received 75 test USDC and Devnet SOL.', signature: result.signature });
+      setNotice({ text: 'Received 75 Devnet USDC and SOL for network fees.', signature: result.signature });
     });
   }
 
   function newRound(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fields = Object.fromEntries(new FormData(event.currentTarget));
-    void run('Opening a Devnet practice round…', async () => {
+    void run('Opening market…', async () => {
       const { id } = await api<{ id: string }>('/round', fields);
       if (practice.current) practice.current.open = false;
       await loadMarkets();
       navigate(marketHref(id), true);
-      setNotice({ text: 'The new practice round is open for signed orders.' });
+      setNotice({ text: 'Market open for orders.' });
     });
   }
 
@@ -198,8 +199,8 @@ export default function App() {
   return <>
     <header className="topbar" onClick={follow}><div className="header wrap">
       <a className="wordmark" href="/" aria-label="Countertape">Countertape<span className="mark" aria-hidden="true" /></a>
-      <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail && location.hash !== '#replay' ? 'page' : undefined}>Markets</a>
-        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a><a href="/markets#replay">Replays</a></nav>
+      <nav aria-label="Main"><a href="/markets" aria-current={directory && !detail && !settlements ? 'page' : undefined}>Markets</a>
+        <a href={selected ? marketHref(selected, '#positions') : '/markets#positions'}>Positions</a><a href="/markets#settlements" aria-current={settlements ? 'location' : undefined}>Settlements</a></nav>
       <div className="account"><span className="network"><i /> Solana Devnet</span>
         <button id="wallet" type="button" onClick={openWallet} disabled={busy}>{wallet ? `${wallet.name} · ${addressLabel(wallet.address)}` : 'Connect wallet'}</button></div>
     </div></header>
@@ -211,7 +212,7 @@ export default function App() {
         <p className="intro">Choose an event, take a view on how prices will react, and set the most you can lose.</p>
         <div className="hero-actions">
           <a href="/markets" className="cta primary">Browse markets <span aria-hidden="true">↗</span></a>
-          <a href="/markets#replay" className="cta quiet">Compare past outcomes</a>
+          <a href="/markets#settlements" className="cta quiet">See past settlements</a>
         </div>
       </section>}
       {directory && !detail && <MarketDirectory listings={listings} error={listingError} refresh={() => void loadMarkets().catch(() => {})} />}
@@ -219,7 +220,7 @@ export default function App() {
       {detail && missingMarket && <section className="wrap"><h1>Market unavailable</h1><p>Check the shared link or choose another market.</p></section>}
       {detail && !missingMarket && <>
       <section className="market-head wrap" id="market-detail" aria-labelledby="market-title">
-        <div><p className="mono eyebrow">{market?.archived ? 'Settled Devnet replay' : 'Devnet market'}</p><h1 id="market-title">Fed decision · BTC perpetual</h1>
+        <div><p className="mono eyebrow">{market?.archived ? 'Settled market' : 'Devnet market'}</p><h1 id="market-title">Fed decision · BTC perpetual</h1>
           <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut.</p></div>
         <aside className="hero-context">
           <div className="hero-status"><span className="signal" /><strong id="phase" data-live={Boolean(market?.open)}>{status(market)}</strong></div>
@@ -230,12 +231,12 @@ export default function App() {
           </select>
           <div className="time-row"><span>{market ? `Entry cutoff ${formatTime(market.book.cutoff)}` : '—'}</span>
             <button className="quiet" type="button" disabled={busy} onClick={() => selected && !listingError ? void refresh() : void loadMarkets().catch(() => {})}>Refresh</button></div>
-          {listings?.operator && <details ref={practice} id="practice"><summary>Start a practice round</summary>
+          {listings?.operator && <details ref={practice} id="practice"><summary>Open a market</summary>
             <form id="new-round" onSubmit={newRound}>
-              <label>Test Fed result<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
-              <label>Test BTC tape<select name="move"><option value="up">Up 2%</option><option value="down">Down 2%</option><option value="flat">Flat</option></select></label>
-              <button type="submit" disabled={busy}>Open round</button>
-            </form><small>Separate on-chain test feeds provide this round’s market inputs.</small>
+              <label>Fed decision input<select name="outcome"><option value="hold">Hold</option><option value="cut">Cut</option><option value="void">Void</option><option value="missing">Missing proof</option></select></label>
+              <label>BTC mark input<select name="move"><option value="up">Up 2%</option><option value="down">Down 2%</option><option value="flat">Flat</option></select></label>
+              <button type="submit" disabled={busy}>Open market</button>
+            </form><small>The event and BTC marks come from separate on-chain sources.</small>
           </details>}
         </aside>
       </section>
@@ -257,8 +258,8 @@ export default function App() {
         {connector.providers.map((provider, index) => <button key={`${provider.name}/${index}`} className="quiet" type="button" onClick={() => void choose(() => connector.connect(provider))}>{provider.name}</button>)}
         {!connector.providers.length && <p className="muted">No Devnet-capable wallet was detected.</p>}
       </div>
-      <button id="practice-wallet" className="quiet" type="button" onClick={() => void choose(connector.practice)}>{connector.hasPractice ? 'Reconnect practice wallet' : 'Create a practice wallet'}</button>
-      <p className="muted">The practice wallet is for test funds and lives in this tab.</p>
+      <button id="practice-wallet" className="quiet" type="button" onClick={() => void choose(connector.practice)}>{connector.hasPractice ? 'Reconnect browser wallet' : 'Create browser wallet'}</button>
+      <p className="muted">Your browser wallet stays in this tab and uses Solana Devnet.</p>
     </dialog>
   </>;
 }

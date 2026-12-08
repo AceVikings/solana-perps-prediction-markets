@@ -39,7 +39,7 @@ export async function archiveListings(): Promise<Listings> {
 }
 
 function require(condition: unknown, reason: string): asserts condition {
-  if (!condition) throw new Error(`Devnet replay could not be verified. ${reason}`);
+  if (!condition) throw new Error(`Settlement could not be verified on Devnet. ${reason}`);
 }
 
 function account(info: AccountInfo<Uint8Array> | null, owner: PublicKey, size: number, tag?: string) {
@@ -166,14 +166,14 @@ async function read(connection: Connection, replay: Replay): Promise<Market> {
 }
 
 async function fetchArchive(replay: Replay): Promise<Market> {
-  require(replay.network === 'devnet', 'The replay manifest does not identify Devnet.');
+  require(replay.network === 'devnet', 'Settlement is on an unexpected network.');
   for (const connection of providers) {
     try { return await read(connection, replay); }
     catch (error) {
-      if (error instanceof Error && error.message.startsWith('Devnet replay could not be verified.')) throw error;
+      if (error instanceof Error && error.message.startsWith('Settlement could not be verified on Devnet.')) throw error;
     }
   }
-  throw new Error('Devnet replay RPCs are unavailable. Refresh to try again.');
+  throw new Error('Settlement data is temporarily unavailable. Refresh to try again.');
 }
 
 export async function archiveMarket(id: string): Promise<Market> {

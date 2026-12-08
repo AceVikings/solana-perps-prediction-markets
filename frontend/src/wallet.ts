@@ -29,7 +29,7 @@ export const decode64 = (value: string) => Uint8Array.from(atob(value), (char) =
 
 function fromPractice(key: Keypair): Wallet {
   return {
-    name: 'Practice',
+    name: 'Browser wallet',
     address: key.publicKey.toBase58(),
     async signTransaction(bytes) {
       const transaction = Transaction.from(bytes);
@@ -61,7 +61,7 @@ function fromStandard(provider: Provider, accounts: readonly Account[]): Wallet 
     ...(message && {
       async signMessage(bytes: Uint8Array) {
         const [output] = await message.signMessage({ account, message: bytes });
-        if (!output) throw new Error('The wallet did not sign the practice funding request.');
+        if (!output) throw new Error('The wallet did not sign the funding request.');
         return output.signature;
       },
     }),
