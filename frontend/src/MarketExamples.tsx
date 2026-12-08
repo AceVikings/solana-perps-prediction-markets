@@ -1,25 +1,5 @@
 import { useState } from 'react';
-
-const examples = [
-  {
-    name: 'Inflation report',
-    asset: 'BTC',
-    question: 'Does the inflation reading come in below the published forecast?',
-    outcomes: ['Below forecast', 'At or above forecast'],
-  },
-  {
-    name: 'Spot SOL ETF decision',
-    asset: 'SOL',
-    question: 'Is the spot SOL ETF approved by the decision deadline?',
-    outcomes: ['Approved by deadline', 'No approval by deadline'],
-  },
-  {
-    name: 'Ethereum upgrade',
-    asset: 'ETH',
-    question: 'Does the network upgrade activate by the agreed deadline?',
-    outcomes: ['Activates by deadline', 'Misses deadline'],
-  },
-] as const;
+import { marketExamples as examples, reactionCredits } from './market-examples';
 
 const moves = [-4, -2, 0, 2, 4];
 const percent = (move: number) => `${move > 0 ? '+' : move < 0 ? '−' : ''}${Math.abs(move)}%`;
@@ -28,9 +8,7 @@ export function MarketExamples() {
   const [eventIndex, setEventIndex] = useState(0);
   const [move, setMove] = useState(2);
   const example = examples[eventIndex];
-  const appliedMove = Math.max(-3, Math.min(3, move));
-  const shift = 10 * appliedMove;
-  const credits = [[30 + shift, 30 - shift], [30 - shift, 30 + shift]];
+  const { appliedMove, credits } = reactionCredits(move);
 
   return <section id="examples" aria-labelledby="examples-title">
     <div className="directory-heading"><div><h2 id="examples-title">Market examples</h2>

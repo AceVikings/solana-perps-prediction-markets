@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react';
 import { api, message, type Fill, type Listings, type Market, type TradeAction } from './api';
+import { HowItWorks } from './HowItWorks';
 import { MarketDirectory, marketHref } from './MarketDirectory';
 import { Explorer, OrderBook, Positions, ProofCards, Tape, Ticket, formatTime, marketTitle, status } from './MarketViews';
 import { base64, decode64, useWallet } from './wallet';
@@ -207,15 +208,15 @@ export default function App() {
     </div></header>
     <main onClick={follow}>
       {!detail && notice?.error && <p className="notice error wrap" role="status">{notice.text}</p>}
-      {!directory && !detail && <section className="hero wrap" aria-labelledby="page-title">
+      {!directory && !detail && <><section className="hero wrap" aria-labelledby="page-title">
         <p className="mono eyebrow">Event reaction markets</p>
         <h1 id="page-title">Trade the move<br /><em>after the news.</em></h1>
         <p className="intro">Choose an event, take a view on how prices will react, and set the most you can lose.</p>
         <div className="hero-actions">
           <a href="/markets" className="cta primary">Browse markets <span aria-hidden="true">↗</span></a>
-          <a href="/markets#examples" className="cta quiet">Explore market examples</a>
+          <a href="/#how-it-works" className="cta quiet">How it works <span aria-hidden="true">↓</span></a>
         </div>
-      </section>}
+      </section><HowItWorks /></>}
       {directory && !detail && <MarketDirectory listings={listings} error={listingError} refresh={() => void loadMarkets().catch(() => {})} />}
       {detail && <div className="wrap detail-back"><a href="/markets">← All markets</a></div>}
       {detail && missingMarket && <section className="wrap"><h1>Market unavailable</h1><p>Check the shared link or choose another market.</p></section>}
