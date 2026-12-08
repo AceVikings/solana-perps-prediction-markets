@@ -213,7 +213,7 @@ export default function App() {
         <p className="intro">Choose an event, take a view on how prices will react, and set the most you can lose.</p>
         <div className="hero-actions">
           <a href="/markets" className="cta primary">Browse markets <span aria-hidden="true">↗</span></a>
-          <a href="/markets#settlements" className="cta quiet">See past settlements</a>
+          <a href="/markets#examples" className="cta quiet">Explore market examples</a>
         </div>
       </section>}
       {directory && !detail && <MarketDirectory listings={listings} error={listingError} refresh={() => void loadMarkets().catch(() => {})} />}

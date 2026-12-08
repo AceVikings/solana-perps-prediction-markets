@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Fill, type Listings, type Market, type MarketListing } from './api';
+import { MarketExamples } from './MarketExamples';
 import { activeOrders, formatAmount, formatTime, marketTitle, moveValue, status } from './MarketViews';
 
 const date = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -127,15 +128,16 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
   return <div className="directory">
     <section className="directory-intro wrap" aria-labelledby="directory-title">
       <div><p className="mono eyebrow">Solana Devnet</p><h1 id="directory-title">Markets<span>.</span></h1>
-        <p>Pick how BTC might react to a Fed decision. Each side flips direction depending on whether the Fed cuts or holds.</p></div>
+        <p>Pick how a price might react to an event. Each side flips direction depending on the outcome.</p></div>
       <div className="directory-links"><a href="#order-books">Order books <span aria-hidden="true">↓</span></a>
-        <a href="#settlements">Past settlements <span aria-hidden="true">↓</span></a></div>
+        <a href="#settlements">Past settlements <span aria-hidden="true">↓</span></a>
+        <a href="#examples">Market examples <span aria-hidden="true">↓</span></a></div>
     </section>
     <div className="wrap"><Comparison cut={snapshots.cut} hold={snapshots.hold} /></div>
     <div className="directory-body wrap">
       <section id="order-books" aria-labelledby="order-books-title">
         <div className="directory-heading"><div><h2 id="order-books-title">Order books</h2>
-          <p>Review the order book and enter before the cutoff.</p></div>
+          <p>Trade the BTC perpetual reaction to a Fed decision on Solana Devnet.</p></div>
           <button className="quiet" type="button" onClick={refresh} disabled={checking}>Refresh data</button></div>
         <div className="practice-list">
           {error ? <p className="directory-empty" role="status">{error}</p> : rounds.length
@@ -149,11 +151,12 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
           <p>See how each market resolved, what BTC did, and who received the payout.</p></div></div>
         <div className="archive-grid">{archive.map((item) => <ArchiveCard key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
       </section>
+      <MarketExamples />
       <section className="directory-guide" aria-labelledby="guide-title">
         <h2 id="guide-title">How the payout works</h2>
         <ol>
-          <li><strong>Pick a side</strong><p>Side A is BTC up after a cut or down after no cut. Side B takes the opposite view.</p></li>
-          <li><strong>Read the move</strong><p>Four BTC perp marks before and four after the announcement give the percentage move. The payout calculation caps it at ±3%.</p></li>
+          <li><strong>Pick a side</strong><p>In the Fed market, Side A is BTC up after a cut or down after no cut. Side B takes the opposite view.</p></li>
+          <li><strong>Read the move</strong><p>Four price marks before and four after the announcement give the percentage move. The payout calculation caps it at ±3%.</p></li>
           <li><strong>Check the credit</strong><p>Each side’s starting payout is 30 USDC per unit. The move shifts it between sides. A void event or missing proof returns their original deposits.</p></li>
         </ol>
       </section>
