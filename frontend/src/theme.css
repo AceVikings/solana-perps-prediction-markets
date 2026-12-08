@@ -72,7 +72,7 @@ button:not(:disabled):hover { border-color: var(--accent); }
 button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible, summary:focus-visible {
   outline: 3px solid var(--accent); outline-offset: 4px;
 }
-.mono, .network { font: 500 12px / 1.5 var(--mono); letter-spacing: .02em; }
+.mono { font: 500 12px / 1.5 var(--mono); letter-spacing: .02em; }
 .eyebrow { text-transform: uppercase; font-weight: 700; color: var(--accent); letter-spacing: .1em; margin-bottom: 8px; }
 .eyebrow span { color: #b6410b; }
 
@@ -88,12 +88,28 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .wordmark { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-family: var(--heading); font-size: 22px; font-weight: 800; letter-spacing: -.065em; }
 .mark { display: block; width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; background: var(--red); }
 .header nav, .account { display: flex; gap: clamp(12px, 2.25vw, 28px); align-items: center; }
+.account { gap: 12px; }
 .header nav a { display: inline-flex; min-height: 44px; align-items: center; padding: 0 3px; color: var(--muted); text-decoration: none; font-size: 14px; font-weight: 650; }
 .header nav a:hover { color: var(--orange); }
-.network { white-space: nowrap; padding: 6px 9px; border: 1px solid var(--line); border-radius: 50px; }
+.network, #wallet { padding: 0 10px; font: 500 12px / 1.5 var(--mono); letter-spacing: .02em; white-space: nowrap; }
+.network { display: inline-flex; min-height: 32px; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; }
 .network i, .signal { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
 .hero-status:has(#phase[data-live='false']) .signal { background: var(--muted); box-shadow: none; animation: none; }
-#wallet { color: #fff; background: var(--orange); border: 1px solid var(--orange); border-radius: 999px; font-size: 19px; font-weight: 800; white-space: nowrap; }
+#wallet {
+  position: relative;
+  isolation: isolate;
+  min-height: 44px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
+  font-weight: 700;
+}
+#wallet::before { content: ''; position: absolute; inset: 6px 0; z-index: -1; border-radius: inherit; background: var(--orange); }
+#wallet:not(:disabled):hover::before { background: #ff7b42; }
 
 .hero {
   position: relative;
@@ -254,7 +270,7 @@ dialog h2 { font-size: 32px; }
   .header nav a { min-height: 36px; font-size: 13px; }
   .network { display: none; }
   .wordmark { font-size: 19px; gap: 8px; }
-  #wallet { color: var(--ink); font-size: 13px; max-width: 155px; overflow: hidden; text-overflow: ellipsis; }
+  #wallet { max-width: 155px; }
   .hero h1 { font-size: clamp(41px, 10.8vw, 68px); }
   .hero { min-height: 420px; padding-block: 58px; }
   .cta { min-height: 56px; gap: 14px; padding-inline: 14px; font-size: 14px; }
