@@ -77,7 +77,7 @@ jobs:
       github.ref == 'refs/heads/main' &&
       vars.COUNTERTAPE_BACKEND_RELEASE == 'true' &&
       ((github.event_name == 'workflow_dispatch' && inputs.operation == 'publish') ||
-      vars.COUNTERTAPE_ECS_SERVICE_ARN != '')
+      vars.COUNTERTAPE_ECS_READY == 'true')
     needs: verify
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -90,10 +90,10 @@ jobs:
       cancel-in-progress: false
     env:
       AWS_REGION: ${{ vars.COUNTERTAPE_AWS_REGION || 'us-east-1' }}
-      AWS_ROLE_ARN: ${{ vars.COUNTERTAPE_AWS_ROLE_ARN }}
-      ECR_REPOSITORY: ${{ vars.COUNTERTAPE_ECR_REPOSITORY }}
-      ECS_CLUSTER: ${{ vars.COUNTERTAPE_ECS_CLUSTER }}
-      ECS_SERVICE_ARN: ${{ vars.COUNTERTAPE_ECS_SERVICE_ARN }}
+      AWS_ROLE_ARN: ${{ secrets.COUNTERTAPE_AWS_ROLE_ARN }}
+      ECR_REPOSITORY: ${{ secrets.COUNTERTAPE_ECR_REPOSITORY }}
+      ECS_CLUSTER: ${{ secrets.COUNTERTAPE_ECS_CLUSTER }}
+      ECS_SERVICE_ARN: ${{ secrets.COUNTERTAPE_ECS_SERVICE_ARN }}
       PUBLISH_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'publish' }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
