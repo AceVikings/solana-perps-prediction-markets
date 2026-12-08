@@ -27,7 +27,9 @@ export default function App() {
   const wanted = location.searchParams.get('market');
   const detail = Boolean(wanted || ['#market-detail', '#positions'].includes(location.hash));
   const directory = ['/markets', '/markets/'].includes(location.pathname) || ['#markets', '#replay'].includes(location.hash);
-  const selected = detail ? wanted ?? listings?.markets.find((item) => !item.archived)?.id ?? listings?.markets[0]?.id ?? '' : '';
+  const selected = detail && listings
+    ? wanted ?? listings.markets.find((item) => !item.archived)?.id ?? listings.markets[0]?.id ?? ''
+    : '';
   const missingMarket = Boolean(wanted && listings && !listings.markets.some((item) => item.id === wanted));
   const key = JSON.stringify([selected, wallet?.address, before]);
   const market = loaded?.key === key ? loaded.market : undefined;
@@ -241,7 +243,7 @@ export default function App() {
       <div className="trade-band"><div className="wrap">
         <p id="notice" className={`notice${displayed?.error || listingError ? ' error' : ''}`} role="status" aria-live="polite">{displayed?.text ?? listingError}{displayed?.signature && <> <Explorer label="Transaction" address={displayed.signature} transaction /></>}</p>
         <div className="trading"><div className="market-column"><Tape market={market} /><OrderBook {...controls} /></div>
-          <Ticket {...controls} operator={listings?.testFunding ?? listings?.operator} fund={() => void fund()} />
+          <Ticket {...controls} operator={market?.testFunding ?? listings?.testFunding ?? listings?.operator} fund={() => void fund()} />
         </div>
         <Positions {...controls} page={before} older={() => setBefore(market?.before ?? null)} latest={() => setBefore(null)} signatures={signatures} lookup={(fill) => void lookup(fill)} />
       </div></div>

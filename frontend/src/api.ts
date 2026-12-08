@@ -68,6 +68,7 @@ export type Fill = {
 export type Market = {
   archived: boolean;
   claimed: boolean | null;
+  testFunding?: boolean;
   now: string;
   outcome: string;
   marksReady: boolean;
