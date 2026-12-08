@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, type Fill, type Listings, type Market, type MarketListing } from './api';
 import { MarketExamples } from './MarketExamples';
-import { formatAmount, formatMarketTime, marketTitle, moveValue, status } from './MarketViews';
+import { formatAmount, formatMarketDate, formatMarketTime, marketTitle, moveValue, outcomeLabel, status } from './MarketViews';
 
 const archiveOrder = ['cut', 'hold', 'down', 'flat', 'void', 'missing'];
 const actionArrow = <span aria-hidden="true">↗</span>;
@@ -55,12 +55,15 @@ function ArchiveCard({ item, snapshot }: { item: MarketListing; snapshot?: Snaps
   const movement = moveValue(market);
   const settlement = fill?.settlement;
   const refunded = settlement === 'Missing proof' || settlement === 'Source void';
-  const event = market?.outcome === 'Cut' ? 'Fed cuts' : market?.outcome === 'No Cut' ? 'Fed holds' : 'Fed decision';
+  const reference = market?.reference ?? item.reference;
+  const event = reference ? settlement ? outcomeLabel(settlement, reference) : reference.title
+    : market?.outcome === 'Cut' ? 'Fed cuts' : market?.outcome === 'No Cut' ? 'Fed holds' : 'Fed decision';
   const title = item.id === 'void' ? 'Event source void' : item.id === 'missing' ? 'Missing proof' : event;
   return <a className="archive-card" href={marketHref(item.id)}>
     <div className="archive-card-top"><span className="archive-state mono" data-refund={refunded}>
       {snapshot === 'unavailable' ? 'Data unavailable' : refunded ? 'Refunded' : market ? 'Settled' : 'Checking receipt'}</span>{actionArrow}</div>
     <h3>{title}</h3>
+    {reference && <p className="muted">{reference.title}</p>}
     <p className="archive-move" data-trend={movement?.startsWith('+') ? 'up' : movement?.startsWith('-') ? 'down' : 'neutral'}>{movement ?? '—'}</p>
     <p className="mono archive-subtitle">BTC perpetual move</p>
     {fill ? <><Credits fill={fill} /><p className="mono archive-source">USDC · On-chain receipt</p></>
@@ -71,9 +74,12 @@ function ArchiveCard({ item, snapshot }: { item: MarketListing; snapshot?: Snaps
 function MarketRow({ item, snapshot }: { item: MarketListing; snapshot?: Snapshot }) {
   const market = snapshot === 'unavailable' ? undefined : snapshot;
   const announcement = market?.book.announcement ?? item.announcement;
+  const reference = market?.reference ?? item.reference;
   return <a className="market-row" href={marketHref(item.id)}>
     <div className="market-topic"><span className="market-symbol" aria-hidden="true">₿</span>
-      <div><h3>Fed decision · BTC perpetual</h3>{!market?.open && <p>{announcement ? formatMarketTime(announcement) : marketTitle(item)}</p>}</div>
+      <div><h3>{reference?.title ?? 'Fed decision'} · BTC perpetual</h3>
+        {reference ? <p>Historical event · {formatMarketDate(reference.releasedAt)}</p>
+          : !market?.open && <p>{announcement ? formatMarketTime(announcement) : marketTitle(item)}</p>}</div>
     </div>
     <div className="market-row-fact">{market?.open && <><span>Orders close</span><strong>{formatMarketTime(market.book.cutoff)}</strong></>}</div>
     <div className="market-row-action"><span className="archive-state mono" data-open={market?.open}>
@@ -126,7 +132,12 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
     const snapshot = snapshots[id];
     return snapshot && snapshot !== 'unavailable' && snapshot.open && !snapshot.archived;
   }).sort((a, b) => (b.announcement ?? 0) - (a.announcement ?? 0));
-  const other = rounds.filter((item) => !open.includes(item));
+  const settled = rounds.filter(({ id }) => {
+    const snapshot = snapshots[id];
+    return snapshot && snapshot !== 'unavailable' && !snapshot.open && BigInt(snapshot.book.fillReserves) === 0n
+      && snapshot.fills.some((fill) => fill.settlement !== 'Pending');
+  });
+  const other = rounds.filter((item) => !open.includes(item) && !settled.includes(item));
   const unavailable = other.some(({ id }) => snapshots[id] === 'unavailable');
   const archive = [...listings?.markets.filter((item) => item.archived) ?? []]
     .sort((a, b) => archiveOrder.indexOf(a.id) - archiveOrder.indexOf(b.id));
@@ -156,7 +167,7 @@ export function MarketDirectory({ listings, error, refresh }: { listings?: Listi
       <section id="settlements" aria-labelledby="settlements-title">
         <div className="directory-heading"><div><h2 id="settlements-title">Past settlements</h2>
           <p>See how each market resolved, what BTC did, and who received the payout.</p></div></div>
-        <div className="archive-grid">{archive.map((item) => <ArchiveCard key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
+        <div className="archive-grid">{[...settled, ...archive].map((item) => <ArchiveCard key={item.id} item={item} snapshot={snapshots[item.id]} />)}</div>
         {archive.some((item) => item.id === 'cut') && archive.some((item) => item.id === 'hold') && <Comparison cut={snapshots.cut} hold={snapshots.hold} />}
       </section>
       <MarketExamples />

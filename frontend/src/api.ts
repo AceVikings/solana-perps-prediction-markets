@@ -52,11 +52,24 @@ export type TradeAction =
   | { action: 'cross'; first: string; second: string; overlap: string }
   | { action: 'settle'; number: string };
 
+export type MarketReference = {
+  title: string;
+  question: string;
+  outcomes: [string, string];
+  releasedAt: number;
+  eventSource: string;
+  eventUrl: string;
+  marksUrl: string;
+  markDecimals: number;
+  result: string;
+};
+
 export type MarketListing = {
   id: string;
   announcement?: number;
   title?: string;
   archived?: boolean;
+  reference?: MarketReference;
 };
 
 export type Listings = { operator: boolean; testFunding?: boolean; readOnly?: boolean; markets: MarketListing[] };
@@ -86,6 +99,7 @@ export type Fill = {
 
 export type Market = {
   archived: boolean;
+  reference?: MarketReference;
   claimed: boolean | null;
   testFunding?: boolean;
   now: string;

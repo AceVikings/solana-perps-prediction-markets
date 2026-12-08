@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { Fill, Market, MarketListing, Order, TradeAction } from './api';
+import type { Fill, Market, MarketListing, MarketReference, Order, TradeAction } from './api';
 import type { Wallet } from './wallet';
 
 export const unit = 1_000_000n;
 export const sides = ['Cut up / No Cut down', 'Cut down / No Cut up'];
 const directions = [['rises', 'falls'], ['falls', 'rises']] as const;
 const integers = new Intl.NumberFormat('en-US');
+const prices = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 8 });
 const marketDate = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export function formatAmount(value: bigint | string) {
@@ -22,7 +23,27 @@ export function formatTime(seconds: number | bigint | string) {
 }
 
 export function formatMarketTime(seconds: number | string) {
-  return `${marketDate.format(Number(seconds) * 1_000)} · ${formatTime(seconds)}`;
+  return `${formatMarketDate(seconds)} · ${formatTime(seconds)}`;
+}
+
+export function formatMarketDate(seconds: number | string) {
+  return marketDate.format(Number(seconds) * 1_000);
+}
+
+export function outcomeLabel(outcome: string, reference?: MarketReference) {
+  if (reference && outcome === 'Cut') return reference.outcomes[0];
+  if (reference && outcome === 'No Cut') return reference.outcomes[1];
+  return outcome;
+}
+
+function sideLabel(index: number, reference?: MarketReference) {
+  if (!reference) return sides[index];
+  return `${reference.outcomes[0]} ${index ? '↓' : '↑'} / ${reference.outcomes[1]} ${index ? '↑' : '↓'}`;
+}
+
+export function ReferenceLinks({ reference }: { reference: MarketReference }) {
+  return <><a href={reference.eventUrl} target="_blank" rel="noopener noreferrer">{reference.eventSource} <span aria-hidden="true">↗</span></a>
+    <a href={reference.marksUrl} target="_blank" rel="noopener noreferrer">Binance mark-price archive <span aria-hidden="true">↗</span></a></>;
 }
 
 export function Explorer({ label, address, transaction = false }: { label: string; address: string; transaction?: boolean }) {
@@ -31,7 +52,8 @@ export function Explorer({ label, address, transaction = false }: { label: strin
 }
 
 export function marketTitle(item: MarketListing) {
-  return item.title ?? (item.announcement ? `Fed decision · ${formatMarketTime(item.announcement)}` : 'Fed decision');
+  const title = item.reference?.title ?? 'Fed decision';
+  return item.title ?? (item.announcement ? `${title} · ${formatMarketTime(item.announcement)}` : title);
 }
 
 export function activeOrders(market?: Market) {
@@ -55,7 +77,7 @@ export function MarketFacts({ market }: { market: Market }) {
     ['BTC return cap', '±3%'],
     ['USDC reserved by orders', formatAmount(market.book.orderReserves)],
     ['USDC escrowed for fills', formatAmount(market.book.fillReserves)],
-    ['Price marks verified', `${market.selected.filter((index) => index !== null).length}/8`],
+    [market.reference ? 'Devnet samples verified' : 'Price marks verified', `${market.selected.filter((index) => index !== null).length}/8`],
   ];
   return <dl className="market-facts">
     {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
@@ -126,9 +148,9 @@ export function Tape({ market }: { market?: Market }) {
   const hasMarks = Boolean(market?.marks.length);
   return <section className="tape">
     <div className="heading"><h3>BTC price marks</h3>{move && <output id="move">{move}</output>}</div>
-    {hasMarks && <><div className="plot"><canvas ref={canvas} id="chart" role="img" aria-label={`BTC mark observations for the Fed reaction window${move ? `. Return ${move}` : ''}`} /></div>
-      <div className="axis mono"><span>9–6 min before</span><span>Decision</span><span>6–9 min after</span></div></>}
-    <div className="feed"><span>{market ? `Fed source · ${market.outcome}` : 'Fed source pending'}</span><span>{proof}</span></div>
+    {hasMarks && <><div className="plot"><canvas ref={canvas} id="chart" role="img" aria-label={`BTC mark observations for the reaction window${move ? `. Return ${move}` : ''}`} /></div>
+      <div className="axis mono"><span>9–6 min before</span><span>{market?.reference ? 'Event' : 'Decision'}</span><span>6–9 min after</span></div></>}
+    <div className="feed"><span>{market ? `${market.reference ? 'Event record' : 'Fed source'} · ${outcomeLabel(market.outcome, market.reference)}` : 'Event record pending'}</span><span>{proof}</span></div>
   </section>;
 }
 
@@ -139,29 +161,31 @@ const wasPaid = (fill: Fill) => fill.settlement === 'Cut' || fill.settlement ===
 function ReceiptLinks({ market, fill, signature, lookup }: ReceiptProps) {
   const settlement = market.signatures?.settle ?? signature;
   return <div className="receipt-links"><Explorer label="Receipt account" address={fill.address} />
-    <Explorer label="Fed source" address={market.accounts.event} /><Explorer label="BTC source" address={market.accounts.history} />
+    <Explorer label={market.reference ? 'Devnet event record' : 'Fed source'} address={market.accounts.event} /><Explorer label={market.reference ? 'Devnet price marks' : 'BTC source'} address={market.accounts.history} />
     {settlement ? <Explorer label="Settlement transaction" address={settlement} transaction />
       : fill.settlement !== 'Pending' && <button className="quiet" type="button" onClick={() => lookup(fill)}>Find settlement transaction</button>}
+    {market.reference && <ReferenceLinks reference={market.reference} />}
   </div>;
 }
 
 export function SettlementSummary({ market, fill, signature, lookup }: ReceiptProps) {
   const paid = wasPaid(fill);
   const move = paid ? moveValue(market) : null;
-  const event = fill.settlement === 'Cut' ? 'Fed cut rates' : 'Fed did not cut rates';
-  const refund = fill.settlement === 'Source void' ? 'The Fed source was voided.' : 'A source proof missed its deadline.';
+  const reference = market.reference;
+  const event = reference ? outcomeLabel(fill.settlement, reference) : fill.settlement === 'Cut' ? 'Fed cut rates' : 'Fed did not cut rates';
+  const refund = fill.settlement === 'Source void' ? 'The event source was voided.' : 'A source proof missed its deadline.';
   const total = BigInt(fill.credits[0]) + BigInt(fill.credits[1]);
   return <section className="settlement-summary" id="credits" aria-labelledby="settlement-summary-title">
     <div className="settlement-story">
       <p className="mono">{paid ? 'Settled on Devnet' : 'Refunded on Devnet'} · Fill {fill.number}</p>
       <h2 id="settlement-summary-title">{paid ? event : 'Deposits returned'}</h2>
       {move && <p className="settlement-move"><strong>{move}</strong><span>BTC perpetual move</span></p>}
-      <p>{paid ? 'The Fed result and BTC move determined the payout.' : `${refund} Each trader got their matched deposit back.`}</p>
+      <p>{paid ? reference ? reference.result : 'The Fed result and BTC move determined the payout.' : `${refund} Each trader got their matched deposit back.`}</p>
     </div>
     <div className="settlement-payouts">
       <dl>{sides.map((name, index) => {
         const net = BigInt(fill.credits[index]) - BigInt(fill.deposits[index]);
-        return <div key={name}><dt>Side {index === 0 ? 'A' : 'B'}<small>{name}</small></dt>
+        return <div key={name}><dt>Side {index === 0 ? 'A' : 'B'}<small>{sideLabel(index, reference)}</small></dt>
           <dd><strong>{formatAmount(fill.credits[index])}</strong> <span>USDC {paid ? 'credited' : 'refunded'}</span>
             {paid && <small>{net > 0n ? '+' : ''}{formatAmount(net)} USDC net</small>}</dd></div>;
       })}</dl>
@@ -180,7 +204,7 @@ export function OrderBook({ market, wallet, busy, sign }: ControlProps) {
     <p className="muted book-intro">Opposing orders can match when their loss limits add up to at least 60 USDC per unit.</p>
     <div className="orders" id="book">{sides.map((side, index) => {
       const matching = eligible.filter((item) => item.side === index).sort(order);
-      return <div key={side}><h3>Side {index === 0 ? 'A' : 'B'}<small>{side}</small></h3>{matching.length ? <>
+      return <div key={side}><h3>Side {index === 0 ? 'A' : 'B'}<small>{sideLabel(index, market?.reference)}</small></h3>{matching.length ? <>
         <div className="book-labels mono"><span>Units</span><span>Limit / unit</span></div>
         {matching.slice(0, 6).map((item) => <div className="book-row" key={item.sequence}><span>{item.units}{wallet?.address === item.owner ? ' · Yours' : ''}</span><strong>{formatAmount(item.limit)} USDC</strong></div>)}
         {matching.length > 6 && <small className="muted">Showing the first 6 orders</small>}
@@ -196,8 +220,8 @@ export function OrderBook({ market, wallet, busy, sign }: ControlProps) {
   </section>;
 }
 
-export function Ticket({ market, wallet, busy, sign, operator, fund, connect }: ControlProps & {
-  operator?: boolean; fund: () => void; connect: () => void;
+export function Ticket({ market, reference, wallet, busy, sign, operator, fund, connect }: ControlProps & {
+  reference?: MarketReference; operator?: boolean; fund: () => void; connect: () => void;
 }) {
   const [limit, setLimit] = useState('34');
   const [units, setUnits] = useState('1');
@@ -228,7 +252,7 @@ export function Ticket({ market, wallet, busy, sign, operator, fund, connect }: 
         {directions.map(([cut, noCut], index) => <label key={cut} className={`side ${index ? 'second' : 'first'}`}>
           <span className="side-name"><input type="radio" name="side" value={index} checked={side === index} onChange={() => setSide(index)} />
             <strong>Side {index ? 'B' : 'A'}</strong></span>
-          {[{ label: 'Fed cuts', direction: cut }, { label: 'Fed holds or hikes', direction: noCut }].map(({ label, direction }) => <span className="side-outcome" key={label}>
+          {[{ label: reference?.outcomes[0] ?? 'Fed cuts', direction: cut }, { label: reference?.outcomes[1] ?? 'Fed holds or hikes', direction: noCut }].map(({ label, direction }) => <span className="side-outcome" key={label}>
             <small>{label}</small><strong data-direction={direction}><span aria-hidden="true">{direction === 'rises' ? '↗' : '↘'}</span> BTC {direction}</strong>
           </span>)}
         </label>)}
@@ -258,13 +282,14 @@ export function Positions({ market, wallet, busy, sign, page, older, latest, sig
 }) {
   const mine = market?.book.orders.filter((order) => order.owner === wallet?.address) ?? [];
   const fills = market?.fills ?? [];
+  const reference = market?.reference;
   const pagination = <div className="flex flex-wrap items-center">
     {page && <button type="button" className="quiet" onClick={latest}>Latest fills</button>}
     {market?.before && <button id="older" type="button" className="quiet" onClick={older}>Older fills</button>}
   </div>;
   const entries = <>
     <div id="own-orders">{mine.map((order) => <div className="position" key={order.sequence}>
-      <div><h3>{sides[order.side]}</h3><small>{order.units} unfilled · {formatAmount(BigInt(order.units) * BigInt(order.limit))} reserved · expires {formatTime(order.expiry)}</small></div>
+      <div><h3>{sideLabel(order.side, reference)}</h3><small>{order.units} unfilled · {formatAmount(BigInt(order.units) * BigInt(order.limit))} reserved · expires {formatTime(order.expiry)}</small></div>
       <button type="button" className="quiet" disabled={busy} onClick={() => sign({ action: 'release', sequence: order.sequence })}>
         {BigInt(order.expiry) > BigInt(market?.now ?? 0) ? 'Cancel order' : 'Release expired order'}
       </button>
@@ -275,12 +300,13 @@ export function Positions({ market, wallet, busy, sign, page, older, latest, sig
       const marks = fill.observations.map((index) => market.marks.find((mark) => mark.index === index));
       const yours = wallet && [fill.first, fill.second].includes(wallet.address);
       return <div className="position" key={fill.address}>
-        <div><h3>Fill {fill.number} · {fill.settlement}{yours ? ' · Yours' : ''}</h3>
+        <div><h3>Fill {fill.number} · {outcomeLabel(fill.settlement, reference)}{yours ? ' · Yours' : ''}</h3>
           <small>{fill.units} {fill.units === '1' ? 'unit' : 'units'} · {fill.deposits.map(formatAmount).join(' / ')} USDC deposited (A / B)</small>
           {resolved && (paid ? <small>Credits {fill.credits.map(formatAmount).join(' / ')} · Net {fill.credits.map((credit, index) => formatAmount(BigInt(credit) - BigInt(fill.deposits[index]))).join(' / ')} USDC · BTC {fill.btcDirection ? (fill.btcDirection > 0 ? 'up' : 'down') : 'flat'}</small>
             : <small>Refunded {fill.credits.map(formatAmount).join(' / ')} USDC to the original wallets</small>)}
           {paid && marks.length === 8 && marks.every(Boolean) && <details className="mark-observations"><summary>Eight selected price marks</summary>
-            {marks.map((mark) => mark && <small key={mark.index}>Index {mark.index} · {formatTime(mark.timestamp)} · {integers.format(BigInt(mark.price))}</small>)}
+            {reference && <small>Times shown are from the historical source.</small>}
+            {marks.map((mark) => mark && <small key={mark.index}>Index {mark.index} · {formatTime(reference ? Number(mark.timestamp) - Number(market.book.announcement) + reference.releasedAt : mark.timestamp)} · {reference ? prices.format(Number(mark.price) / 10 ** reference.markDecimals) : integers.format(BigInt(mark.price))}</small>)}
           </details>}
           <ReceiptLinks market={market} fill={fill} signature={signatures[fill.address]} lookup={lookup} />
         </div>

@@ -147,6 +147,7 @@
 .market-state i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 50%; background: currentColor; }
 .market-state[data-open='true'] { background: var(--mint); color: var(--accent); border-color: #bdd2c4; }
 .market-cutoff time { color: var(--ink); font-weight: 700; font-family: var(--mono); }
+.market-reference-time { display: block; margin-top: 3px; font-size: 12px; }
 .closed-info { margin-bottom: 16px; color: var(--muted); }
 
 .trading { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }

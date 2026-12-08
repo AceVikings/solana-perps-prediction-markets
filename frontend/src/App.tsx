@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type MouseEve
 import { api, message, type Fill, type Listings, type Market, type TradeAction } from './api';
 import { HowItWorks } from './HowItWorks';
 import { MarketDirectory, marketHref } from './MarketDirectory';
-import { Explorer, MarketFacts, OrderBook, Positions, SettlementSummary, Tape, Ticket, formatMarketTime, marketTitle, status } from './MarketViews';
+import { Explorer, MarketFacts, OrderBook, Positions, ReferenceLinks, SettlementSummary, Tape, Ticket, formatMarketTime, marketTitle, status } from './MarketViews';
 import { base64, decode64, useWallet } from './wallet';
 
 type Notice = { text: string; error?: boolean; signature?: string };
@@ -37,6 +37,7 @@ export default function App() {
   const key = JSON.stringify([selected, wallet?.address, before]);
   const market = loaded?.key === key ? loaded.market : undefined;
   const view = loaded?.id === selected ? loaded.market : undefined;
+  const reference = view?.reference ?? listings?.markets.find((item) => item.id === selected)?.reference;
   const orderEntryOpen = Boolean(view?.open && !view.archived);
   const receipt = view && !orderEntryOpen ? view.fills.find((fill) => fill.settlement !== 'Pending') : undefined;
   const hasLockedFills = view && BigInt(view.book.fillReserves) > 0n;
@@ -235,8 +236,9 @@ export default function App() {
       {detail && missingMarket && <section className="wrap"><h1>Market unavailable</h1><p>Check the shared link or choose another market.</p></section>}
       {detail && !missingMarket && <>
       <section className="market-head wrap" id="market-detail" aria-labelledby="market-title">
-        <div><p className="mono eyebrow">BTC perpetual</p><h1 id="market-title">Fed decision</h1>
-          {orderEntryOpen && <p>Trade how BTC responds to a rate cut, hold, or hike.</p>}</div>
+        <div><p className="mono eyebrow">BTC perpetual{reference && ' · Historical event'}</p><h1 id="market-title">{reference?.title ?? 'Fed decision'}</h1>
+          {reference ? <p>{reference.question} <span className="market-reference-time">Original event · {formatMarketTime(reference.releasedAt)}</span></p>
+            : orderEntryOpen && <p>Trade how BTC responds to a rate cut, hold, or hike.</p>}</div>
         <div className="market-context">
           <p className="market-state" data-open={orderEntryOpen}><i aria-hidden="true" /><strong id="phase" data-live={orderEntryOpen}>{status(view)}</strong></p>
           {view && orderEntryOpen && <p className="market-cutoff"><span>Orders close</span> <time dateTime={new Date(Number(view.book.cutoff) * 1_000).toISOString()}>{formatMarketTime(view.book.cutoff)}</time></p>}
@@ -245,7 +247,7 @@ export default function App() {
       <div className="trade-band"><div className="wrap">
         <p id="notice" className={`notice${displayed?.error || listingError ? ' error' : ''}`} role="status" aria-live="polite">{displayed?.text ?? listingError}{displayed?.signature && <> <Explorer label="Transaction" address={displayed.signature} transaction /></>}</p>
         {view && orderEntryOpen && <div className="trading">
-          <Ticket key={selected} {...controls} operator={market?.testFunding ?? listings?.testFunding ?? listings?.operator} fund={() => void fund()} connect={openWallet} />
+          <Ticket key={selected} {...controls} reference={reference} operator={market?.testFunding ?? listings?.testFunding ?? listings?.operator} fund={() => void fund()} connect={openWallet} />
           <OrderBook {...controls} market={view} busy={busy || !controls.market} />
         </div>}
         {view && !orderEntryOpen && !view.archived && (hasLockedFills || !receipt) && <p className="closed-info">{hasLockedFills
@@ -263,7 +265,10 @@ export default function App() {
             </select></label>
             <button className="quiet" type="button" disabled={busy} onClick={() => selected && !listingError ? void refresh() : void loadMarkets().catch(() => {})}>Refresh</button>
           </div>
-          <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut. BTC’s price move uses four marks before and four after the decision, capped at ±3% for payout.</p>
+          {reference ? <>
+            <p className="muted">This Devnet round follows an already published event. It uses one-minute BTCUSDT perpetual mark-price candles, sampling the opening marks 9–6 minutes before and 6–9 minutes after the original event. Those samples are published at the corresponding offsets on the Devnet clock. The payout caps the move at ±3%.</p>
+            <div className="receipt-links"><ReferenceLinks reference={reference} /></div>
+          </> : <p className="muted">A cut lowers the Fed target range’s upper bound. A hold or hike resolves as No Cut. BTC’s price move uses four marks before and four after the decision, capped at ±3% for payout.</p>}
           {view && <><MarketFacts market={view} /><Tape market={view} /></>}
         </details>
         {listings?.operator && <details ref={practice} id="practice" className="panel market-details"><summary>Open a market</summary>
