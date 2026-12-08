@@ -1,0 +1,246 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { setTimeout as pause } from "node:timers/promises";
+import { build } from "esbuild";
+import { ComputeBudgetProgram, PublicKey, Transaction } from "@solana/web3.js";
+import { marketSnapshot } from "./market.mjs";
+import { practice } from "./practice.mjs";
+import { settlementSignature } from "./receipts.mjs";
+import * as p from "./protocol.mjs";
+import { connect } from "./transactions.mjs";
+
+const connection = await connect("devnet");
+const directory = resolve(process.env.EVENT_DEMO_DIR ?? "../.context/devnet");
+const issuer = await practice(connection, directory, process.env.EVENT_SITE_OPERATOR === "1");
+const archived = Object.entries(JSON.parse(await readFile(new URL("./devnet-replays.json", import.meta.url), "utf8")))
+  .map(([id, item]) => ({ ...item, id }));
+const archivedNames = {
+  cut: "Fed cuts · BTC +2%", hold: "Fed holds · BTC +2%", flat: "Fed holds · BTC flat",
+  down: "Fed cuts · BTC −2%", missing: "Missing proof", void: "Source void",
+};
+const { outputFiles } = await build({
+  entryPoints: [fileURLToPath(new URL("./site/client.js", import.meta.url))],
+  bundle: true, write: false, minify: true, platform: "browser",
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const port = Number(process.env.EVENT_SITE_PORT ?? 4190);
+const origin = `http://127.0.0.1:${port}`;
+const drafts = new Map();
+const pending = new Map();
+const json = (data) => JSON.stringify(data, (_, value) => typeof value === "bigint" ? String(value) : value);
+const files = { "/": ["index.html", "text/html"], "/style.css": ["style.css", "text/css"] };
+const fonts = {
+  "/fonts/jakarta.woff2": "plus-jakarta-sans",
+  "/fonts/inter.woff2": "inter",
+  "/fonts/mono.woff2": "sometype-mono",
+};
+const findRound = (id) => issuer.rounds().find((round) => round.id === id);
+const find = (id) => findRound(id) ?? archived.find((round) => round.id === id);
+const little = (value) => {
+  if (typeof value !== "string" || !/^\d{1,20}$/.test(value) || BigInt(value) > 18_446_744_073_709_551_615n) {
+    throw new Error("Amount exceeds the supported range");
+  }
+  return BigInt(value);
+};
+
+async function instructions(round, owner, body) {
+  const current = await marketSnapshot(connection, round, owner, body.before ? little(body.before) : null);
+  const { accounts: a, book, balance, now, match } = current;
+  const wallet = p.tokenAccount(a.mint, owner);
+  const create = (recipient) => p.createTokenAccount(owner, p.tokenAccount(a.mint, recipient), recipient, a.mint);
+  if (body.action === "place") {
+    if (!current.open) throw new Error("Order entry has closed");
+    const units = little(body.units);
+    const limit = little(body.limit);
+    const expiry = little(body.expiry);
+    if (![0, 1].includes(body.side) || !units || limit > 60n * p.MICRO_USDC
+      || expiry <= now || expiry > book.cutoff) throw new Error("Review your direction, size, loss limit and expiry");
+    if (units * limit > balance.collateral) throw new Error("Your available test collateral is below this reserve");
+    return [create(owner), p.place(a, owner, wallet, body.side, units, limit, expiry, randomBytes(8).readBigUInt64LE())];
+  }
+  if (body.action === "release") {
+    const wanted = little(body.sequence);
+    const order = book.orders.find((item) => item.sequence === wanted);
+    if (!order || (!order.owner.equals(owner) && order.expiry > now)) throw new Error("This order cannot be released");
+    return [create(order.owner), p.release(a, owner, order.owner, p.tokenAccount(a.mint, order.owner), order.nonce)];
+  }
+  if (body.action === "cross") {
+    if (!current.open || !match?.deposits) throw new Error("The current best orders do not cross");
+    const [first, second] = match.pair;
+    if (String(first.sequence) !== body.first || String(second.sequence) !== body.second
+      || String(match.units) !== body.overlap) throw new Error("The book changed. Review the refreshed match quote.");
+    return [
+      create(first.owner), create(second.owner),
+      p.cross({ ...a, firstWallet: p.tokenAccount(a.mint, first.owner), secondWallet: p.tokenAccount(a.mint, second.owner) },
+        owner, first.sequence, second.sequence, book.nextFill),
+    ];
+  }
+  if (body.action === "settle") {
+    if (!current.canSettle) throw new Error("Required source evidence is still pending");
+    const number = little(body.number);
+    if (number >= book.nextFill) throw new Error("Fill not found");
+    const fillKey = p.pda(a.market, "fill", a.series.toBuffer(), p.unsigned(number));
+    const record = await connection.getAccountInfo(fillKey);
+    if (!record?.owner.equals(a.market)) throw new Error("Fill account unavailable");
+    const fill = p.decodeFill(record.data);
+    if (!fill.series.equals(a.series) || fill.settlement !== "Pending") throw new Error("This fill already settled");
+    return [
+      create(fill.first), create(fill.second),
+      p.settle({ ...a, firstWallet: p.tokenAccount(a.mint, fill.first), secondWallet: p.tokenAccount(a.mint, fill.second) }, fillKey),
+    ];
+  }
+  throw new Error("Unknown trade action");
+}
+
+async function prepare(round, owner, body) {
+  await assertWalletAvailable(owner.toBase58());
+  for (const [id, entry] of drafts) if (entry.expires < Date.now() && !entry.running) drafts.delete(id);
+  if (drafts.size >= 100) throw new Error("The signing queue is busy");
+  const actions = await instructions(round, owner, body);
+  const block = await connection.getLatestBlockhash();
+  const transaction = new Transaction({ feePayer: owner, ...block }).add(
+    ComputeBudgetProgram.setComputeUnitPrice({ microLamports: 10_000 }), ...actions,
+  );
+  const id = randomUUID();
+  drafts.set(id, { owner: owner.toBase58(), message: transaction.serializeMessage(), block, expires: Date.now() + 105_000 });
+  return { id, transaction: transaction.serialize({ requireAllSignatures: false }).toString("base64") };
+}
+
+async function broadcast(entry, bytes) {
+  const signature = await connection.sendRawTransaction(bytes, { preflightCommitment: "confirmed", maxRetries: 4 });
+  entry.signature = signature;
+  for (let attempt = 0; attempt < 65; attempt++) {
+    const status = (await connection.getSignatureStatuses([signature])).value[0];
+    if (status?.err) throw new Error(`Devnet rejected transaction ${signature}`);
+    if (["confirmed", "finalized"].includes(status?.confirmationStatus)) return { signature, confirmed: true };
+    if (attempt % 7 === 6) {
+      if (await connection.getBlockHeight() > entry.block.lastValidBlockHeight) break;
+      await connection.sendRawTransaction(bytes, { skipPreflight: true, maxRetries: 0 }).catch(() => {});
+    }
+    await pause(800);
+  }
+  const latest = (await connection.getSignatureStatuses([signature], { searchTransactionHistory: true })).value[0];
+  if (latest?.err) throw new Error(`Devnet rejected transaction ${signature}`);
+  return { signature, confirmed: ["confirmed", "finalized"].includes(latest?.confirmationStatus) };
+}
+
+async function assertWalletAvailable(owner) {
+  const previous = pending.get(owner);
+  if (!previous) return;
+  if (previous.running) throw new Error("A transaction from this wallet is confirming");
+  if (previous.signature) {
+    const result = (await connection.getSignatureStatuses([previous.signature], { searchTransactionHistory: true })).value[0];
+    if (!result?.err && !["confirmed", "finalized"].includes(result?.confirmationStatus)) {
+      if (result || await connection.getBlockHeight() <= previous.block.lastValidBlockHeight) {
+        throw new Error(`An earlier transaction is pending. Check ${previous.signature} before signing again.`);
+      }
+    }
+  }
+  if (pending.get(owner) === previous) pending.delete(owner);
+}
+
+async function submit({ id, transaction }) {
+  const entry = drafts.get(id);
+  if (!entry || entry.expires < Date.now()) throw new Error("The wallet request expired. Review and sign again.");
+  const bytes = Buffer.from(transaction ?? "", "base64");
+  const signed = Transaction.from(bytes);
+  if (!signed.serializeMessage().equals(entry.message) || !signed.verifySignatures()) {
+    throw new Error("The signed transaction does not match the reviewed trade");
+  }
+  if (entry.result) return entry.result;
+  if (!entry.running) {
+    await assertWalletAvailable(entry.owner);
+    if (entry.running) return entry.running;
+    if (pending.has(entry.owner)) throw new Error("Another transaction from this wallet is confirming");
+    pending.set(entry.owner, entry);
+    entry.running = broadcast(entry, bytes).then((result) => (entry.result = result)).finally(() => {
+      entry.running = null;
+      if (entry.result?.confirmed || !entry.signature) pending.delete(entry.owner);
+    });
+  }
+  return entry.running;
+}
+
+async function bodyOf(request) {
+  let text = "";
+  for await (const chunk of request) {
+    text += chunk.toString();
+    if (text.length > 4200) throw new Error("Request is too large");
+  }
+  return JSON.parse(text);
+}
+
+function respond(response, data, status = 200) {
+  response.writeHead(status, { "Content-Type": "application/json" }).end(json(data));
+}
+
+createServer(async (request, response) => {
+  const url = new URL(request.url, origin);
+  response.setHeader("Cache-Control", "no-store");
+  response.setHeader("X-Content-Type-Options", "nosniff");
+  response.setHeader("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; img-src 'self' data:");
+  try {
+    if (request.method === "POST") {
+      if (request.headers.origin !== origin || request.headers.host !== `127.0.0.1:${port}`
+        || request.headers["content-type"] !== "application/json") return respond(response, { error: "Origin rejected" }, 403);
+      const body = await bodyOf(request);
+      if (url.pathname === "/api/round") return respond(response, { id: await issuer.generate(body) });
+      if (url.pathname === "/api/submit") return respond(response, await submit(body));
+      const round = findRound(body.market);
+      if (!round) throw new Error("Choose an active or previously traded practice market");
+      const owner = new PublicKey(body.wallet);
+      if (url.pathname === "/api/challenge") return respond(response, issuer.challenge(round, owner.toBase58()));
+      if (url.pathname === "/api/fund") return respond(response, { signature: await issuer.fund(round, owner.toBase58(), body) });
+      if (url.pathname === "/api/draft") return respond(response, await prepare(round, owner, body));
+      return respond(response, { error: "Route not found" }, 404);
+    }
+    if (request.method !== "GET") return respond(response, { error: "Method not allowed" }, 405);
+    if (url.pathname === "/api/markets") return respond(response, {
+      operator: issuer.enabled,
+      markets: [...issuer.rounds().map(({ id, announcement }) => ({ id, announcement })),
+        ...archived.map(({ id }) => ({ id, title: archivedNames[id], archived: true }))],
+    });
+    if (url.pathname === "/api/market") {
+      const config = find(url.searchParams.get("id"));
+      if (!config) return respond(response, { error: "Market not found" }, 404);
+      const pubkey = url.searchParams.get("wallet");
+      const owner = pubkey ? new PublicKey(pubkey) : null;
+      const before = url.searchParams.get("before");
+      const view = await marketSnapshot(connection, config, owner, before == null ? null : little(before));
+      return respond(response, { ...view, archived: !config.funded,
+        claimed: owner && Boolean(config.funded?.[owner.toBase58()]), signatures: config.signatures });
+    }
+    if (url.pathname === "/api/settlement") {
+      const config = find(url.searchParams.get("id"));
+      if (!config) return respond(response, { error: "Market not found" }, 404);
+      const market = new PublicKey(config.accounts.market);
+      const series = new PublicKey(config.accounts.series);
+      const number = little(url.searchParams.get("number"));
+      const fillAddress = p.pda(market, "fill", series.toBuffer(), p.unsigned(number));
+      const info = await connection.getAccountInfo(fillAddress);
+      if (!info?.owner.equals(market)) return respond(response, { error: "Fill not found" }, 404);
+      const fill = p.decodeFill(info.data);
+      const signature = fill.series.equals(series) && fill.settlement !== "Pending"
+        ? await settlementSignature(connection, market, fillAddress) : null;
+      return respond(response, { signature });
+    }
+    if (url.pathname === "/client.js") {
+      response.writeHead(200, { "Content-Type": "text/javascript" }).end(outputFiles[0].contents);
+    } else if (Object.hasOwn(fonts, url.pathname)) {
+      const family = fonts[url.pathname];
+      const font = await readFile(new URL(`./node_modules/@fontsource-variable/${family}/files/${family}-latin-wght-normal.woff2`, import.meta.url));
+      response.writeHead(200, { "Content-Type": "font/woff2", "Cache-Control": "public, max-age=86400" }).end(font);
+    } else if (Object.hasOwn(files, url.pathname)) {
+      const [name, type] = files[url.pathname];
+      response.writeHead(200, { "Content-Type": type }).end(await readFile(new URL(`./site/${name}`, import.meta.url)));
+    } else {
+      response.writeHead(url.pathname === "/favicon.ico" ? 204 : 404).end();
+    }
+  } catch (error) {
+    const detail = String(error.message).split("\n")[0];
+    return respond(response, { error: request.method === "GET" ? "Could not read Devnet. Retry shortly." : detail }, 400);
+  }
+}).listen(port, "127.0.0.1", () => console.log(`Countertape · ${origin}`));

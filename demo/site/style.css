@@ -50,7 +50,7 @@ body { margin: 0; background: var(--surface); color: var(--ink); font: 16px / 1.
 main, section { min-width: 0; }
 h1, h2, h3, p { margin: 0; }
 h1, h2, h3 { font-family: var(--heading); }
-h2 { font-size: clamp(30px, 4vw, 56px); font-weight: 800; letter-spacing: -.065em; line-height: 1.02; }
+h2 { font-size: clamp(30px, 4vw, 56px); font-weight: 800; letter-spacing: -.04em; line-height: 1.02; }
 h3 { font-weight: 750; }
 a { color: var(--purple); }
 button, input, select { font: inherit; color: var(--ink); }
@@ -100,8 +100,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .hero h1 {
   font-size: clamp(57px, 11vw, 168px);
   font-weight: 800;
-  letter-spacing: -.092em;
-  line-height: .84;
+  letter-spacing: -.04em;
+  line-height: .9;
   margin: 0 0 clamp(24px, 4vw, 48px);
 }
 .hero h1 em, .closing-band h2 em { color: var(--purple); font-style: normal; }
@@ -220,7 +220,7 @@ dialog h2 { font-size: 32px; }
 #wallets { display: grid; gap: 8px; margin: 15px 0; }
 .closing-band { padding-block: var(--section-space); background: radial-gradient(ellipse at 92% 100%, #592b9b55, transparent 57%), #1a102b; color: white; border-top: 1px solid var(--line); }
 .closing-band .eyebrow { color: #ffd4c0; }
-.closing-band h2 { font-size: clamp(44px, 8.8vw, 108px); line-height: .9; letter-spacing: -.085em; }
+.closing-band h2 { font-size: clamp(44px, 8.8vw, 108px); line-height: .9; letter-spacing: -.04em; }
 .closing-band p:not(.eyebrow) { max-width: 48ch; margin-top: 15px; color: #fff9; }
 .closing-band .cta { margin-top: 25px; }
 
